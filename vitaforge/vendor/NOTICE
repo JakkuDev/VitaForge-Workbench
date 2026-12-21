@@ -55,3 +55,5 @@ From universal-decompiler (same author, MIT), adapted:
 Third-party specifications and facts are credited where they're used: hammerill's "LiveArea Specs" gist
 (LiveArea layout, with its ya8 colour bug fixed), the VitaSDK headers, vitaGL, Vita3K's command line,
 vitacompanion's README, the vita-rust book's memory chapter.
+
+The VitaForge source-report adapter keeps only presence and completion counts from integrated decompiler configuration and plans. Local modifications to the vendored scanner retain the notices above.

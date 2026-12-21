@@ -17,3 +17,7 @@ Describe source compilation, desktop inspection or x86 ELF static translation. I
 ## Result
 
 Record what ran successfully and the first failing case. For runtime tests, identify native host, Vita3K or physical hardware separately.
+
+## Sharing evidence
+
+Use synthetic or redistributable fixtures. Review exports for usernames, paths, credentials, hostnames and source excerpts before posting. Use private vulnerability reporting for security issues.

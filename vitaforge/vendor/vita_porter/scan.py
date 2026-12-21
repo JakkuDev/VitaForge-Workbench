@@ -318,22 +318,22 @@ def detect_project(root: Path, files: list[Path], budget: ReadBudget, max_config
                 u["functions"] = dict(total=len(fns), **st)
                 todo = sum(st[s] for s in ("todo", "unknown", "reversed", "?"))
                 u["incomplete"] = todo
-            except (ValueError, OSError) as e:
-                u["progress_error"] = str(e)
+            except (ValueError, OSError):
+                u["progress_error"] = "Could not read decompiler progress."
         plan = root / "DECOMP_PLAN.md"
         if plan.exists():
             txt = budget.text(plan, max_workspace_bytes, errors="replace")
-            done = re.findall(r"^- \[( |x|X)\] (.+)$", txt, re.M)
-            u["done_criterion"] = [dict(done=d.lower() == "x", item=i.strip()) for d, i in done[:12]]
+            done = re.findall(r"^- \[( |x|X)\] .+$", txt, re.M)
+            u["done_criterion"] = {"total": len(done), "done": sum(mark != " " for mark in done)}
         for cand in ("src/platform", "platform", "source/platform"):
             if (root / cand).is_dir():
                 u["platform_layer"] = cand
                 u["platform_backends"] = sorted(p.name for p in (root / cand).iterdir() if p.is_file())
                 break
-        try:
-            u["ud_toml"] = tomllib.loads(budget.text(root / "ud.toml", max_config_bytes)) if (root / "ud.toml").exists() else {}
-        except tomllib.TOMLDecodeError:
-            u["ud_toml"] = {}
+        ud_config = root / "ud.toml"
+        if ud_config.exists():
+            budget.read(ud_config, max_config_bytes)
+            u["config_present"] = True
         out["ud"] = u
     return out
 

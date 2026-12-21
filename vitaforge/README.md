@@ -70,6 +70,12 @@ python vitaforge/check.py
 
 The Tkinter interface is presentation-only; backend behavior is covered by the offline suite. Perform a desktop smoke test after changing the UI: create a project, attach fixtures, run each inspection, reopen a snapshot and export both report formats.
 
+## Report privacy
+
+Reports and saved project history retain local paths, artifact names and source-derived findings. Review the complete export before sharing it. For public issues, prefer a synthetic fixture and share the minimum text needed to reproduce the finding. Earlier snapshots retain the fields they originally recorded.
+
+Open trusted local VitaForge projects and keep their folders under your control. The GUI runs inspection in a separate process with a deadline. It uses the current account's filesystem permissions. See the [security policy](../SECURITY.md) for the operating boundary and private reporting route.
+
 ## Safety and provenance
 
 - Imported executables and archives are read as untrusted data and are never executed.

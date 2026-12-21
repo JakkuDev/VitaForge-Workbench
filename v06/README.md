@@ -4,6 +4,10 @@ The v0.6.1 pipeline translates a constrained 32-bit i386 relocatable ELF object 
 
 Input must contain one executable `.text` section and a `probe` entry at an instruction boundary. Relocations that affect `.text` are rejected with their offsets, types and symbol names. Effective addresses use 32-bit registers. Segment prefixes on memory accesses are rejected. LEA and NOP can carry segment prefixes because they do not access memory. Supported stack forms include 32-bit PUSH/POP (including ESP), near CALL and near RET with optional unsigned 16-bit stack cleanup. The translator does not load executables, link arbitrary ELF objects or translate Windows games.
 
+## Input trust
+
+Use the Core with trusted probe source and locally built ELF objects. The parser and generated guest have no sandbox or execution deadline. A supported guest loop can run indefinitely. Apply process-level limits when experimenting with generated code.
+
 ## Clean checkout setup
 
 Use a Linux x86 host or WSL with Bash, GNU binutils, GCC with 32-bit multilib and UBSan support, `file`, GNU coreutils, Python 3.11+ and its venv module. The checked source baseline uses GCC 13.3. Different compiler versions can emit different instruction sequences.

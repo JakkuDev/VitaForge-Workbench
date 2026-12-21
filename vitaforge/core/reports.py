@@ -1,6 +1,8 @@
 """Human-readable Markdown and plain-text renderers for structured inspection results."""
 from __future__ import annotations
 
+import re
+
 from .inspections import KIND_LABELS
 
 LEVEL_LABELS = {
@@ -17,15 +19,23 @@ SEVERITY_LABELS = {
 }
 
 
+def _single_line(value: object) -> str:
+    return str(value).replace("\r", " ").replace("\n", " ")
+
+
 def _inline(value: object) -> str:
-    """Keep untrusted names from breaking the surrounding Markdown layout."""
-    return str(value).replace("\r", " ").replace("\n", " ").replace("`", "'")
+    """Render input-derived inline values as literal Markdown text."""
+    punctuation = r"\`*_{}[]<>()#+-.!|&~:@"
+    return "".join(f"&#{ord(ch)};" if ch in punctuation else ch for ch in _single_line(value))
+
+
+def _code_span(value: object) -> str:
+    return "`" + _single_line(value).replace("`", "'") + "`"
 
 
 def _code_block(text: str) -> list[str]:
-    fence = "```"
-    while fence in text:
-        fence += "`"
+    longest = max((len(match[0]) for match in re.finditer(r"`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
     return [f"{fence}text", text, fence]
 
 
@@ -33,16 +43,16 @@ def render_markdown(result: dict) -> str:
     kind = result.get("kind", "unknown")
     artifact = result.get("artifact", {})
     lines = [
-        f"# VitaForge inspection: {KIND_LABELS.get(kind, kind)}",
+        f"# VitaForge inspection: {_inline(KIND_LABELS.get(kind, kind))}",
         "",
-        f"- **Artifact:** `{_inline(artifact.get('name', 'unknown'))}`",
-        f"- **Path:** `{_inline(artifact.get('path', ''))}`",
+        f"- **Artifact:** {_code_span(artifact.get('name', 'unknown'))}",
+        f"- **Path:** {_code_span(artifact.get('path', ''))}",
         f"- **Inspected:** {_inline(result.get('created_at', ''))}",
         f"- **Status:** {_inline(result.get('status', 'unknown'))}",
         "",
         "## Summary",
         "",
-        str(result.get("summary", "")),
+        _inline(result.get("summary", "")),
         "",
         "## Blockers",
         "",
@@ -58,7 +68,7 @@ def render_markdown(result: dict) -> str:
         for finding in findings:
             label = SEVERITY_LABELS.get(finding.get("severity"), str(finding.get("severity", "")).upper())
             lines.append(
-                f"- **{label} — {_inline(finding.get('category', 'Finding'))}:** {_inline(finding.get('message', ''))}"
+                f"- **{_inline(label)} — {_inline(finding.get('category', 'Finding'))}:** {_inline(finding.get('message', ''))}"
             )
     else:
         lines.append("No findings were recorded.")
@@ -68,7 +78,7 @@ def render_markdown(result: dict) -> str:
         for capability in capabilities:
             label = LEVEL_LABELS.get(capability.get("level"), str(capability.get("level", "")).upper())
             lines.append(
-                f"- **{label} — {_inline(capability.get('name', 'Capability'))}:** "
+                f"- **{_inline(label)} — {_inline(capability.get('name', 'Capability'))}:** "
                 f"{_inline(capability.get('detail', ''))}"
             )
     else:

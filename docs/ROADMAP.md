@@ -21,23 +21,14 @@ This roadmap follows measured compatibility and published verification. It does 
 
 ## Next development work
 
-### Licar native Vita reference
+### Licar native and hybrid Vita builds
 
-Use the pinned upstream Licar revision `3fc1f3e48d0a1b1d6f159d61b3e2784734e1b7c7` as a practical porting workload while retaining its upstream licence and provenance.
+The native port uses upstream Licar revision `3fc1f3e48d0a1b1d6f159d61b3e2784734e1b7c7`. The hybrid build uses generated C for drift state and friction, longitudinal braking friction, rear-wheel drive direction, and the speed-dependent steering coefficient. Tests compare each selection against the native reference and verify a complete deterministic replay. See [the Licar demonstration](LICAR.md).
 
-- Improve Vita audio and controls.
-- Add replay persistence and repeatable gameplay checks.
-- Measure sustained Vita3K performance and test physical hardware when available.
-- Keep the desktop SDL2 build and native ARM Vita build clearly distinguished.
-
-The original desktop SDL2 frontend reached LC1. The native Vita reference reached the LC1 driving view in Vita3K, and a deterministic replay passed six state checkpoints. This is source compilation for ARM, not proof that the x86 recompiler supports Licar or general Windows games.
-
-### Real-workload recompiler experiments
-
-- Continue the isolated interpolation-helper comparison, which matched 81/81 cases on native 32-bit x86, native 64-bit x86 and ARM in Vita3K.
-- Use replay output and other isolated routines to identify useful x86 input candidates.
-- Record instruction coverage, runtime assumptions, unsupported operations and differential results before selecting new translator features.
-- Prioritize correctness and diagnostics from measured blockers. Do not claim support based on static translation alone.
+- Measure audio continuity and sustained frame pacing on a physical Vita.
+- Profile and improve larger maps such as LC1. The current renderer can spend tens of seconds building the map in Vita3K.
+- After Core review, use the material-friction probe to test arithmetic right shift, sign branches, and byte-register decrement. The full steering update and wheel-force calculation also depend on multiplication, signed division or fixed-point rounding that the stable profile does not handle.
+- Keep native and hybrid artifacts independently identifiable and test recorded saves across relaunch.
 
 ### Public workbench and community use
 
@@ -47,4 +38,4 @@ The original desktop SDL2 frontend reached LC1. The native Vita reference reache
 - Review third-party notices before distributing VPKs or bundled dependencies.
 - Publish releases only after their evidence and known limitations are documented.
 
-The public repository contains VitaForge core and desktop source. Forge Manager remains a separate supporting tool and is not part of this repository.
+The public repository contains the VitaForge core, desktop workbench and reproducible example fixtures.
