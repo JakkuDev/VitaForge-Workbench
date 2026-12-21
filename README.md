@@ -53,15 +53,24 @@ The playable Vita build compiles Licar's C source directly for ARM. In a separat
 | Build and test the core | [Core setup, tests, and VitaSDK packaging](v06/README.md) |
 | Launch the desktop workbench | [Desktop installation and testing](vitaforge/README.md) |
 | Review the evidence | [Core project status](PROJECT_STATUS.md) and [desktop verification handover](vitaforge/P0.1_HANDOVER.md) |
-| View planned work | [Public development roadmap](docs/ROADMAP.md) |
+| View planned work | [Roadmap](#roadmap) |
 | Understand the design | [Architecture and compatibility](docs/ARCHITECTURE.md) |
 
-## Roadmap and limitations
+## Roadmap
 
-- Complete independent review of core v0.6.1 and desktop P0.1.
-- Add Vita audio output for Licar and test replay persistence, performance, and physical hardware.
-- Use Licar's emitted instructions and runtime needs to prioritize further translation work.
-- Complete the [experimental release checklist](docs/EXPERIMENTAL_RELEASE.md).
+- [x] Verify core v0.6.1 on native 32-bit and 64-bit x86 and run the reference VPK in Vita3K.
+- [x] Run the desktop P0.1 regression suite and Windows smoke test.
+- [x] Run Licar on desktop and in Vita3K, and verify the native ARM replay.
+- [x] Compare one translated Licar helper against the native reference on x86 and in Vita3K.
+- [ ] Complete independent reviews of core v0.6.1 and desktop P0.1 before starting v0.7 or P1.
+- [ ] Add Vita audio and replay persistence to Licar, then measure sustained gameplay performance.
+- [ ] Test the core probe and Licar on physical PS Vita hardware.
+- [ ] Use measured Licar instruction and runtime gaps to choose the next translation work.
+- [ ] Complete the remaining [experimental release checks](docs/EXPERIMENTAL_RELEASE.md), including third-party notices for binary distribution.
+
+See the [detailed roadmap](docs/ROADMAP.md) for milestones and verification evidence.
+
+## Compatibility and limitations
 
 VitaForge remains experimental. PE inspection provides static evidence only, and the translator currently accepts a narrow i386 ELF probe format. Arbitrary Windows game conversion is outside the current scope. Emulator results are available for the builds above. Physical Vita hardware remains untested.
 
