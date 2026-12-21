@@ -1,0 +1,2 @@
+# Vita port
+Read PROJECT_STATUS.md first. Preserve v03 as the reference and keep generated objects, virtual environments and VPKs out of Git. Use ./v05/test.sh for fast checks and ./v05/build.sh before release. Report the first failing case and short totals. Distinguish host, emulator and hardware results. Use a separate Vita title ID for new versions and preserve previous installs. Never update expected output solely to silence a mismatch.

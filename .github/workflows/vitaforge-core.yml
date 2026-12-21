@@ -1,0 +1,21 @@
+name: VitaForge core host tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare native multilib test environment
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib python3-venv
+          python3 -m venv v03/.venv
+          v03/.venv/bin/python -m pip install -r v04/requirements.txt
+      - run: ./v06/test.sh
