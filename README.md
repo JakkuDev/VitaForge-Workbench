@@ -1,10 +1,15 @@
 <div align="center">
 
+<img src="assets/banner.png" alt="VitaForge PS Vita porting workbench banner" width="900">
+
 # VitaForge
+
+**Forging a new future for PS Vita game porting.**
 
 ![Version](https://img.shields.io/badge/version-0.6.1-purple)
 ![Status](https://img.shields.io/badge/status-experimental-orange)
 ![Platform](https://img.shields.io/badge/platform-PS%20Vita-blue)
+![Development](https://img.shields.io/badge/development-active-brightgreen)
 
 An experimental game-porting toolkit, static recompiler and development workbench for the PlayStation Vita.
 
@@ -13,6 +18,8 @@ An experimental game-porting toolkit, static recompiler and development workbenc
 ---
 
 ## About VitaForge
+
+<img src="assets/logo.png" alt="VitaForge logo" width="220" align="right">
 
 VitaForge provides a static translation testbed and a desktop workbench for investigating PS Vita ports. The translator turns supported i386 machine code into C for native builds. The workbench inventories source projects, reads PE metadata, and checks Vita packages.
 
