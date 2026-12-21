@@ -24,7 +24,7 @@ VitaForge provides a static translation testbed and a desktop workbench for inve
 | **Desktop P0.1** | **54 automated tests passed** on WSL and native Windows Python 3.13. A Windows UI smoke test covered project reopening, cancellation, deadlines, snapshot recovery, corrupt snapshot rejection, and report exports. |
 | **Licar hybrid** | Five vehicle-physics functions translated at 150/150 i386 instruction sites. Differential checks and deterministic replay matched the native game. See the [Licar demonstration](docs/LICAR.md). |
 
-The release candidate contains Core and Desktop source, test fixtures, and a buildable Licar-derived example. The full Licar port and Vita packages are maintained separately.
+The [v0.6.1-rc2 source prerelease](https://github.com/JakkuDev/VitaForge-Workbench/releases/tag/v0.6.1-rc2) contains Core and Desktop source, test fixtures, and a buildable Licar-derived example. The full Licar port and Vita packages are maintained separately.
 
 ## What VitaForge supports
 
@@ -67,10 +67,10 @@ VitaForge remains experimental. PE inspection provides static evidence only, and
 
 ## Licence
 
-Original VitaForge code in this repository is available under the MIT License in [`LICENSE`](LICENSE). Third-party material retains its own licence and attribution; see [`vitaforge/vendor/LICENSE`](vitaforge/vendor/LICENSE) and [`vitaforge/vendor/NOTICE`](vitaforge/vendor/NOTICE).
+Original VitaForge code in this repository is available under the MIT License in [`LICENSE`](LICENSE). Third-party material retains its own licence and attribution; see [`vitaforge/vendor/LICENSE`](vitaforge/vendor/LICENSE), [`vitaforge/vendor/NOTICE`](vitaforge/vendor/NOTICE), and the [Licar example’s CC0 notice](examples/licar-friction/CC0-1.0.txt).
 
 ## Contributing
 
-See the [contributing guide](CONTRIBUTING.md) for development setup and reproducible reports. Use the [security policy](SECURITY.md) for sensitive findings.
+See the [contributing guide](CONTRIBUTING.md) for the public contribution branch, development setup, and first contribution ideas. Use the [security policy](SECURITY.md) for sensitive findings.
 
 VitaForge is an independent homebrew project. Sony Interactive Entertainment has no affiliation with it.

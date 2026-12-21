@@ -1,4 +1,9 @@
 # VitaForge project status
+
+## Published source prerelease
+
+[Workbench v0.6.1-rc2](https://github.com/JakkuDev/VitaForge-Workbench/releases/tag/v0.6.1-rc2) is the experimental source baseline. The tagged export passed 56 Desktop tests in WSL and native Windows. The Licar-derived example passed 144 checks on each native x86 ABI. The separate hybrid demonstration executes five translated vehicle-physics functions in Vita3K. Independent review, broader adversarial security testing, physical Vita verification and the notices required for distributing VitaSDK-linked binaries remain open.
+
 ## Unreleased v0.6.1 validation and stack semantics
 
 The translator validates the ELF32 i386 relocatable object, executable text, probe symbol and instruction boundaries. Unresolved text relocations report offset, type and symbol. Memory-access segment overrides, 16-bit addresses and unsupported control-flow prefixes fail with diagnostics. LEA and NOP may carry segment prefixes because they do not access memory. The stack fixture covers near RET cleanup, PUSH ESP, PUSH through ESP-relative memory, POP ESP, bounds faults and unchanged output on failure.

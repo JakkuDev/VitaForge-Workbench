@@ -20,14 +20,14 @@ python vitaforge/forge.py pe <file.exe-or-dll>
 python vitaforge/forge.py vpk <file.vpk>
 ```
 
-Build actions are intentionally disabled in P0. Builds belong to their own checkout and scripts (`./v05/test.sh`, `./v05/build.sh` from that checkout). `forge.py build` exits with an explanatory error and does not call WSL or another worktree.
+Build actions are intentionally disabled in P0. For the separate Core probe, use the [Core build guide](../v06/README.md) in the public checkout. `forge.py build` exits with an explanatory error and does not call WSL or another worktree.
 
 ## Using the workbench
 
 1. Choose **New project** and select an empty parent location; VitaForge creates a named project folder. Or choose **Open folder** for an existing project.
 2. In **Overview**, attach a source folder, an executable and/or a VPK package.
 3. Choose **Inspect** on an artifact. Inspections run in a separate read-only worker with a two-minute deadline. Choose **Cancel inspection** to stop the worker; a canceled or timed-out run creates no snapshot.
-4. Open **Inspections** to read the saved snapshot, switch between earlier snapshots in **History**, and export Markdown or text reports.
+4. Open **Inspections** to read the saved snapshot, switch between earlier snapshots in **History**, and export JSON, Markdown or text reports.
 
 Each project stores local state under `.vitaforge/`:
 
