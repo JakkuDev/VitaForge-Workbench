@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/banner.png" alt="VitaForge PS Vita porting workbench banner" width="900">
+
 # VitaForge
 
 **Forging a new future for PS Vita game porting.**
@@ -16,6 +18,8 @@ An experimental game-porting toolkit, static recompiler and development workbenc
 ---
 
 ## About VitaForge
+
+<img src="assets/logo.png" alt="VitaForge logo" width="220" align="right">
 
 VitaForge is an independent development project exploring new ways to bring existing games and software to the PlayStation Vita.
 
@@ -49,6 +53,7 @@ The playable Vita build compiles Licar's C source directly for ARM. In a separat
 | Build and test the core | [Core setup, tests, and VitaSDK packaging](v06/README.md) |
 | Launch the desktop workbench | [Desktop installation and testing](vitaforge/README.md) |
 | Review the evidence | [Core project status](PROJECT_STATUS.md) and [desktop verification handover](vitaforge/P0.1_HANDOVER.md) |
+| View planned work | [Public development roadmap](docs/ROADMAP.md) |
 | Understand the design | [Architecture and compatibility](docs/ARCHITECTURE.md) |
 
 ## Roadmap and limitations
