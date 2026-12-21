@@ -1,13 +1,13 @@
 # Contributing to VitaForge
 
-Fork [VitaForge-Workbench](https://github.com/JakkuDev/VitaForge-Workbench). The public `release/0.6.1-rc2` branch is the starting point for the current source prerelease. Base your topic branch and pull request on that branch until the maintainer announces a new contributor baseline. Replace YOUR-GITHUB-LOGIN with your GitHub login.
+Fork [VitaForge-Workbench](https://github.com/JakkuDev/VitaForge-Workbench). Base your topic branch and pull request on the public default branch, `main`. The [v0.6.1-rc2 release](https://github.com/JakkuDev/VitaForge-Workbench/releases/tag/v0.6.1-rc2) remains the experimental source baseline. Replace YOUR-GITHUB-LOGIN with your GitHub login.
 
 ```sh
 git clone https://github.com/YOUR-GITHUB-LOGIN/VitaForge-Workbench.git
 cd VitaForge-Workbench
 git remote add upstream https://github.com/JakkuDev/VitaForge-Workbench.git
-git fetch upstream release/0.6.1-rc2
-git switch -c my-change upstream/release/0.6.1-rc2
+git fetch upstream main
+git switch -c my-change upstream/main
 ```
 
 Choose a component and follow its public setup guide. Host and desktop tests run without a PS Vita. The Core packaging step needs VitaSDK and its public samples checkout.

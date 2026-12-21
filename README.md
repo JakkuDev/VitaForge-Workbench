@@ -45,6 +45,8 @@ The Vita frontend and most physics run from the native Licar source. The hybrid 
 | View planned work | [Roadmap](#roadmap) |
 | Understand the design | [Architecture and compatibility](docs/ARCHITECTURE.md) |
 
+For a Linux or WSL Core build, install the prerequisites in the [Core guide](v06/README.md), then run `python3 -m venv v03/.venv`, `v03/.venv/bin/python -m pip install -r v04/requirements.txt`, and `./v06/test.sh` from the repository root. To build the Vita package, install VitaSDK and its samples, set `VITASDK` and `VITA_SAMPLES_DIR`, then run `./v06/build.sh`. Install the resulting `v06/build-vita/recomp_test_v061.vpk` in Vita3K with **File → Install Archive**. The [Desktop guide](vitaforge/README.md) gives the pinned dependency installation and launch commands for Windows and Linux/macOS.
+
 ## Roadmap
 
 - [x] Verify core v0.6.1 on native 32-bit and 64-bit x86 and run the reference VPK in Vita3K.
