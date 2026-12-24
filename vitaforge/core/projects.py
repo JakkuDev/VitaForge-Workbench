@@ -248,7 +248,10 @@ class ProjectStore:
         elif not target.is_file():
             raise ProjectError(f"The {ARTIFACT_LABELS[kind].lower()} attachment must be a file.")
         attachment = {"path": str(target), "attached_at": utc_now()}
-        candidate = Project(project.root, deepcopy(project.meta))
+        # Start from what is on disk: another window may have added inspections since this one opened it.
+        candidate = self.open(project.root)
+        if candidate.id != project.id:
+            raise ProjectError("This project was replaced.")
         candidate.meta.setdefault("artifacts", {})[kind] = attachment
         self.save(candidate)
         project.meta = candidate.meta

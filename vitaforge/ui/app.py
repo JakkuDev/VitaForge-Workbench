@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 from tkinter.scrolledtext import ScrolledText
 
+from ..builder.command import wsl_distribution
+from ..core import emulator, packaging, port_draft
 from ..core.inspections import KIND_LABELS
 from ..core.projects import (
     ARTIFACT_KINDS,
@@ -15,12 +19,14 @@ from ..core.projects import (
     ProjectError,
     ProjectStore,
     Workspace,
+    default_config_dir,
     suggest_folder_name,
     validate_project_name,
 )
 from ..core.reports import LEVEL_LABELS, SEVERITY_LABELS, render_markdown, render_text
-from ..core.service import InspectionService
-from .inspection_job import InspectionJob
+from ..core.service import InspectionService, artifact_metadata
+from ..emu import vita3k_win32
+from .inspection_job import BuildJob, EmulatorJob, InspectionJob
 from . import theme as T
 
 ARTIFACT_HELP = {
@@ -55,6 +61,10 @@ class VitaForgeApp:
         self._report_text: ScrolledText | None = None
         self._report_title: tk.Label | None = None
         self._report_meta: tk.Label | None = None
+        self._report_images: list[tk.PhotoImage] = []
+        self._test_steps = emulator.DEFAULT_STEPS
+        self._question_dialog: tk.Toplevel | None = None
+        self._question_asked: int | None = None
 
         self.root.title("VitaForge")
         self.root.geometry("1240x820")
@@ -100,10 +110,10 @@ class VitaForgeApp:
         footer = tk.Frame(sidebar, bg=T.SIDEBAR)
         footer.grid(row=4, column=0, sticky="ew", padx=22, pady=18)
         tk.Label(
-            footer, text="P0 · Local workspace", font=T.FONT_SMALL, bg=T.SIDEBAR, fg=T.MUTED,
+            footer, text="0.7.0 preview · Local workspace", font=T.FONT_SMALL, bg=T.SIDEBAR, fg=T.MUTED,
         ).pack(anchor="w")
         tk.Label(
-            footer, text="Imported files are read as data.\nThey are never executed.",
+            footer, text="Inspection only reads files.\nBuilding and testing run code,\nafter you confirm.",
             font=T.FONT_SMALL, bg=T.SIDEBAR, fg=T.MUTED, justify="left",
         ).pack(anchor="w", pady=(4, 0))
 
@@ -157,6 +167,8 @@ class VitaForgeApp:
 
     def _set_busy(self, busy: bool, message: str | None = None) -> None:
         self.busy = busy
+        if not busy:
+            self.cancel_button.config(text="Cancel inspection")
         self.cancel_button.config(state="normal" if busy else "disabled")
         if message is not None:
             self.status_var.set(message)
@@ -349,7 +361,7 @@ class VitaForgeApp:
 
     def _render_welcome(self, parent: tk.Frame) -> None:
         body = tk.Frame(parent, bg=T.BG)
-        body.pack(fill="both", expand=True, padx=48, pady=44)
+        body.pack(fill="both", expand=True, padx=48, pady=24)
         tk.Label(
             body, text="Start a porting project", font=("Segoe UI", 22, "bold"),
             bg=T.BG, fg=T.TEXT,
@@ -357,7 +369,7 @@ class VitaForgeApp:
         tk.Label(
             body,
             text="Create a local project folder, attach files you want to assess, and keep every inspection snapshot together.",
-            font=T.FONT, bg=T.BG, fg=T.MUTED, justify="left", wraplength=720,
+            font=T.FONT, bg=T.BG, fg=T.MUTED, justify="left", wraplength=660,
         ).pack(anchor="w", pady=(10, 22))
         buttons = tk.Frame(body, bg=T.BG)
         buttons.pack(anchor="w", pady=(0, 28))
@@ -371,14 +383,16 @@ class VitaForgeApp:
         tk.Label(inner, text="What this preview does", font=T.FONT_SECTION, bg=T.PANEL, fg=T.TEXT).pack(anchor="w")
         for text in (
             "• Inspect C/C++ source folders, Windows executables and VPK packages.",
+            "• Build a Vita package from source, drafting a Vita build if the game has none.",
+            "• Test a package in the Vita3K emulator on Windows.",
             "• Save structured JSON, Markdown and text snapshots with full history per project.",
             "• Keep imports, package blockers and capability status visible in one place.",
         ):
             tk.Label(inner, text=text, font=T.FONT, bg=T.PANEL, fg=T.MUTED, justify="left").pack(anchor="w", pady=3)
         tk.Label(
             inner,
-            text="Not available: automatic Windows game conversion, dependency installation, builds or launching imported binaries.",
-            font=T.FONT_SMALL, bg=T.PANEL, fg=T.WARNING, justify="left", wraplength=700,
+            text="Not available: automatic Windows game conversion or dependency installation. Builds need VitaSDK, and a drafted build may still need work before the game runs. Emulator tests need Windows and Vita3K.",
+            font=T.FONT_SMALL, bg=T.PANEL, fg=T.WARNING, justify="left", wraplength=620,
         ).pack(anchor="w", pady=(10, 0))
         self._render_capability_guide(body, top_pady=24)
 
@@ -448,6 +462,14 @@ class VitaForgeApp:
         )
         inspect_button.pack(side="left")
         self._register_main_control(inspect_button, bool(attached and exists))
+        if kind == "source":
+            build_button = self._button(inner, "Build package", self._open_build_dialog)
+            build_button.grid(row=4, column=0, sticky="w", pady=(8, 0))
+            self._register_main_control(build_button, bool(attached and exists))
+        if kind == "vpk":
+            test_button = self._button(inner, "Test in emulator", self._open_test_dialog)
+            test_button.grid(row=4, column=0, sticky="w", pady=(8, 0))
+            self._register_main_control(test_button, bool(attached and exists and os.name == "nt"))
 
     def _render_latest_result(self, parent: tk.Frame) -> None:
         reports = self.project.reports if self.project else []
@@ -483,12 +505,15 @@ class VitaForgeApp:
         top = tk.Frame(parent, bg=T.PANEL)
         top.pack(fill="x")
         tk.Label(
-            top, text=f"{KIND_LABELS.get(kind, kind)} · {artifact.get('name', 'unknown')}",
+            top, text=f"{result.get('title') or KIND_LABELS.get(kind, kind)} · {artifact.get('name', 'unknown')}",
             font=T.FONT_BOLD, bg=T.PANEL, fg=T.TEXT, anchor="w",
         ).pack(side="left")
         status = result.get("status")
         blocked = bool(result.get("blockers"))
-        if status == "error":
+        badge = self._run_badge(result)
+        if badge:
+            label, colour = badge
+        elif status == "error":
             label, colour = "ERROR", T.BLOCKER
         elif blocked:
             label, colour = f"{len(result['blockers'])} BLOCKER(S)", T.BLOCKER
@@ -561,12 +586,12 @@ class VitaForgeApp:
             colour, background = T.LEVEL_COLOURS[level]
             cell = tk.Frame(row, bg=T.BG)
             cell.grid(row=0, column=column, sticky="w")
-            tk.Label(cell, text=level.upper(), font=(T.FONT_SMALL[0], 8, "bold"), bg=background, fg=colour, padx=6, pady=2).pack(side="left")
-            tk.Label(cell, text=descriptions[level], font=T.FONT_SMALL, bg=T.BG, fg=T.MUTED).pack(side="left", padx=(6, 0))
+            tk.Label(cell, text=level.upper(), font=(T.FONT_SMALL[0], 8, "bold"), bg=background, fg=colour, padx=6, pady=2).pack(anchor="w")
+            tk.Label(cell, text=descriptions[level], font=T.FONT_SMALL, bg=T.BG, fg=T.MUTED).pack(anchor="w")
         tk.Label(
             guide,
-            text="Arbitrary Windows games cannot be converted automatically. The separate experimental recompiler is not connected to this P0 preview.",
-            font=T.FONT_SMALL, bg=T.BG, fg=T.MUTED, anchor="w", justify="left", wraplength=760,
+            text="Arbitrary Windows games cannot be converted automatically. The separate experimental recompiler is not connected to this preview.",
+            font=T.FONT_SMALL, bg=T.BG, fg=T.MUTED, anchor="w", justify="left", wraplength=660,
         ).pack(fill="x", pady=(7, 0))
 
     # ------------------------------------------------------------------ inspections view
@@ -650,9 +675,13 @@ class VitaForgeApp:
         when = entry.get("created_at", "")[:16].replace("T", " ")
         kind = KIND_LABELS.get(entry.get("kind"), entry.get("kind", "Inspection"))
         name = entry.get("artifact_name", "")
+        if entry.get("run_title"):
+            kind = str(entry["run_title"])
         if len(name) > 27:
             name = name[:26] + "…"
-        if entry.get("status") == "error":
+        if entry.get("run_outcome"):
+            state = str(entry["run_outcome"])
+        elif entry.get("status") == "error":
             state = "Error"
         elif entry.get("blocker_count", 0):
             state = f"{entry['blocker_count']} blocker(s)"
@@ -718,18 +747,19 @@ class VitaForgeApp:
         kind = result.get("kind", "unknown")
         artifact = result.get("artifact", {})
         if self._report_title:
-            self._report_title.config(text=f"{KIND_LABELS.get(kind, kind)} · {artifact.get('name', 'unknown')}")
+            self._report_title.config(text=f"{result.get('title') or KIND_LABELS.get(kind, kind)} · {artifact.get('name', 'unknown')}")
         if self._report_meta:
             self._report_meta.config(text=f"{result.get('created_at', '')}  ·  {artifact.get('path', '')}")
         text.config(state="normal")
         text.delete("1.0", "end")
-        text.insert("end", f"{KIND_LABELS.get(kind, kind)} · {artifact.get('name', 'unknown')}\n", "title")
+        text.insert("end", f"{result.get('title') or KIND_LABELS.get(kind, kind)} · {artifact.get('name', 'unknown')}\n", "title")
         text.insert("end", f"{result.get('created_at', '')}  ·  status: {result.get('status', 'unknown')}\n", "meta")
 
         text.insert("end", "Summary\n", "section")
         text.insert("end", str(result.get("summary", "")) + "\n", "body")
         if result.get("status") == "error" and result.get("error"):
             text.insert("end", f"\n{result['error']}\n", "blocker")
+        self._insert_screenshots(text, result)
 
         text.insert("end", "Compatibility findings\n", "section")
         findings = result.get("findings", [])
@@ -831,6 +861,272 @@ class VitaForgeApp:
         self._set_busy(True, f"Inspecting {artifact_name} locally…")
         self.root.after(80, lambda: self._poll_task(project))
 
+    # ------------------------------------------------------------------ emulator test
+
+    @staticmethod
+    def _verdict(result: dict) -> str | None:
+        data = result.get("data")
+        verdict = data.get("verdict") if isinstance(data, dict) and data.get("type") == "emulator-test" else None
+        return verdict if verdict in emulator.VERDICTS else None
+
+    def _run_badge(self, result: dict) -> tuple[str, str] | None:
+        verdict = self._verdict(result)
+        if verdict:
+            return emulator.VERDICTS[verdict].upper(), T.SUCCESS if verdict == "stayed-up" else T.BLOCKER
+        data = result.get("data")
+        if isinstance(data, dict) and data.get("type") == "package-build" and data.get("verdict") in packaging.VERDICTS:
+            verdict = data["verdict"]
+            return packaging.VERDICTS[verdict].upper(), T.SUCCESS if verdict == "built" else T.BLOCKER
+        return None
+
+    def _insert_screenshots(self, text: ScrolledText, result: dict) -> None:
+        self._report_images = []
+        if not self._verdict(result) or not self.project:
+            return
+        try:
+            folder = self.store.report_paths(self.project, result["id"])["result_json"].parent
+            shots = result["data"]["observations"]["shots"]
+            names = [shot["name"] for shot in shots if re.fullmatch(r"shot-\d\d\.png", shot["name"])]
+        except (ProjectError, KeyError, TypeError):
+            return
+        text.insert("end", "Screenshots\n", "section")
+        if not names:
+            text.insert("end", "No screenshots were taken.\n", "muted")
+        for name in names:
+            path = folder / name
+            text.insert("end", f"{name}\n", "muted")
+            try:
+                if path.is_symlink() or path.stat().st_size > 16 * 1024 * 1024:
+                    raise OSError("unsupported screenshot")
+                image = tk.PhotoImage(master=self.root, file=str(path))
+            except (OSError, tk.TclError):
+                text.insert("end", "This screenshot could not be shown.\n", "muted")
+                continue
+            shrink = max(1, -(-image.width() // 600))
+            self._report_images.append(image.subsample(shrink))
+            text.image_create("end", image=self._report_images[-1], padx=4, pady=4)
+            text.insert("end", "\n")
+
+    def _open_test_dialog(self) -> None:
+        if self.busy or not self.project or "vpk" not in self.project.artifacts:
+            return
+        project = self.project
+        try:
+            package = emulator.package_identity(Path(project.artifacts["vpk"]["path"]))
+        except ProjectError as exc:
+            messagebox.showerror("Cannot test this package", str(exc), parent=self.root)
+            return
+        config_dir = default_config_dir()
+
+        dialog = tk.Toplevel(self.root, bg=T.PANEL)
+        dialog.title("Test in emulator")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        body = tk.Frame(dialog, bg=T.PANEL)
+        body.pack(fill="both", expand=True, padx=18, pady=16)
+
+        def label(content, font=T.FONT, colour=T.TEXT, **pack):
+            widget = tk.Label(body, text=content, font=font, bg=T.PANEL, fg=colour, justify="left",
+                              anchor="w", wraplength=560)
+            widget.pack(fill="x", **pack)
+            return widget
+
+        label(f"{package['title'] or 'Package'} ({package['title_id']})", font=T.FONT_SECTION)
+        label("This runs the package in Vita3K on this PC. It installs it, replacing any installed copy of "
+              f"{package['title_id']}, presses the buttons below on a timer, then closes Vita3K.", pady=(8, 0))
+        label(f"A game may change its save files. {emulator.FIXED_PATHS} Only test packages you built or trust.",
+              colour=T.WARNING, pady=(8, 0))
+        installed = label("", colour=T.WARNING)
+        location = label("", font=T.FONT_SMALL, colour=T.MUTED, pady=(10, 0))
+
+        def show_location():
+            exe = vita3k_win32.find_vita3k(config_dir)
+            location.config(text=f"Vita3K: {exe}" if exe else "Vita3K was not found. Choose Vita3K.exe.")
+            notice = emulator.install_notice(
+                package["title_id"], *vita3k_win32.installed_copy(exe, package["title_id"])) if exe else None
+            installed.config(text=notice or "")
+            if notice:
+                installed.pack_configure(pady=(8, 0))
+
+        def choose():
+            chosen = filedialog.askopenfilename(
+                parent=dialog, title="Choose Vita3K.exe", filetypes=[("Vita3K", "Vita3K.exe")])
+            if chosen:
+                try:
+                    vita3k_win32.save_emulator(config_dir, chosen)
+                except OSError as exc:
+                    problem.config(text=f"Could not remember that location: {exc}")
+                show_location()
+
+        self._button(body, "Choose Vita3K…", choose, kind="ghost").pack(anchor="w")
+        steps = tk.Text(body, height=12, width=68, bg=T.BG, fg=T.TEXT, insertbackground=T.TEXT,
+                        font=T.FONT_MONO, relief="flat", padx=10, pady=8, undo=True)
+        steps.pack(fill="x", pady=(8, 0))
+        steps.insert("1.0", self._test_steps)
+        problem = label("", colour=T.BLOCKER, pady=(6, 0))
+
+        def start():
+            content = steps.get("1.0", "end-1c")
+            try:
+                parsed = emulator.parse_steps(content)
+            except ProjectError as exc:
+                problem.config(text=str(exc))
+                return
+            if not vita3k_win32.find_vita3k(config_dir):
+                problem.config(text="Choose Vita3K.exe first.")
+                return
+            self._test_steps = content
+            dialog.destroy()
+            self._start_test(project, content, emulator.step_seconds(parsed))
+
+        buttons = tk.Frame(body, bg=T.PANEL)
+        buttons.pack(fill="x", pady=(10, 0))
+        self._button(buttons, "Run test", start, kind="primary").pack(side="right")
+        self._button(buttons, "Cancel", dialog.destroy).pack(side="right", padx=(0, 8))
+        show_location()
+        self._test_dialog = dialog
+        dialog.bind("<Escape>", lambda _event: dialog.destroy())
+        dialog.grab_set()
+
+    def _start_test(self, project: Project, steps: str, seconds: float) -> None:
+        if self.busy:
+            return
+        # Start-up, closing and per-step overhead on top of the requested waits. The install is not counted:
+        # EmulatorJob starts this limit again for as long as the worker is waiting on one.
+        timeout = seconds + emulator.START_TIMEOUT_SECONDS + 150
+        try:
+            self._job = EmulatorJob(project.root, steps, timeout)
+        except OSError as exc:
+            messagebox.showerror("Could not start the test", str(exc), parent=self.root)
+            return
+        self.cancel_button.config(text="Cancel test")
+        self._set_busy(True, "Starting Vita3K…")
+        self.root.after(80, lambda: self._poll_task(project))
+
+    # ------------------------------------------------------------------ package build
+
+    def _build_plan(self, project: Project, source: Path) -> str:
+        """What "Build package" is about to do with this source, in a sentence."""
+        kept = port_draft.draft_folder(source)
+        if (project.root / kept / "CMakeLists.txt").is_file():
+            return f"It uses the build file in this project's {kept} folder."
+        folders, makefiles = port_draft.find_vita_builds(source)
+        if folders == ["."]:
+            return "It uses the folder's own Vita build."
+        if len(folders) == 1:
+            return f"It uses the folder's own Vita build in {folders[0]}."
+        if folders:
+            chosen = (project.root / kept / "vita.toml").is_file()
+            return (f"There are Vita builds in several folders ({', '.join(folders[:5])}). "
+                    + (f"It follows the vita.toml in this project's {kept} folder." if chosen
+                       else "The build will stop and say how to choose one."))
+        unused = f" Its Vita Makefile ({makefiles[0]}) is not used: VitaForge cannot run it." if makefiles else ""
+        return (f"This folder has no Vita build VitaForge can run, so it writes a draft into this project's {kept} "
+                f"folder and tries it. Many games will not build or run without code changes.{unused}")
+
+    def _open_build_dialog(self) -> None:
+        if self.busy or not self.project or "source" not in self.project.artifacts:
+            return
+        project = self.project
+        source = Path(project.artifacts["source"]["path"])
+        if not source.is_dir():
+            messagebox.showerror("Cannot build", "The source folder is no longer available.", parent=self.root)
+            return
+        try:
+            distribution = wsl_distribution([source, project.root]) if os.name == "nt" else None
+            plan = self._build_plan(project, source)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Cannot build", str(exc), parent=self.root)
+            return
+        dialog = tk.Toplevel(self.root, bg=T.PANEL)
+        dialog.title("Build package")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        body = tk.Frame(dialog, bg=T.PANEL)
+        body.pack(fill="both", expand=True, padx=18, pady=16)
+        for content, font, colour in (
+            (source.name, T.FONT_SECTION, T.TEXT),
+            (plan, T.FONT, T.TEXT),
+            ("This copies the folder and builds the copy with your VitaSDK"
+             + (f" in the WSL distribution {distribution}" if distribution else " in WSL" if os.name == "nt" else "")
+             + ". Your source folder is not changed. A finished package is saved in this project and attached.",
+             T.FONT, T.TEXT),
+            ("Building runs the project's build scripts on your PC. They can do anything your Linux user can, "
+             "including reaching your Windows files. Only build source you wrote or trust.", T.FONT, T.WARNING),
+        ):
+            tk.Label(body, text=content, font=font, bg=T.PANEL, fg=colour, justify="left", anchor="w",
+                     wraplength=520).pack(fill="x", pady=(0, 10))
+
+        def start():
+            dialog.destroy()
+            self._start_build(project, source)
+
+        buttons = tk.Frame(body, bg=T.PANEL)
+        buttons.pack(fill="x")
+        self._button(buttons, "Build", start, kind="primary").pack(side="right")
+        self._button(buttons, "Cancel", dialog.destroy).pack(side="right", padx=(0, 8))
+        self._build_dialog = dialog
+        dialog.bind("<Escape>", lambda _event: dialog.destroy())
+        dialog.grab_set()
+
+    def _start_build(self, project: Project, source: Path) -> None:
+        if self.busy:
+            return
+        try:
+            self._job = BuildJob(project.root, source)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Could not start the build", str(exc), parent=self.root)
+            return
+        self.cancel_button.config(text="Cancel build")
+        self._set_busy(True, "Starting the build…")
+        self.root.after(80, lambda: self._poll_task(project))
+
+    def _show_install_question(self) -> None:
+        """Ask about an install VitaForge cannot judge, without stopping it being watched; take the question
+        away as soon as it no longer stands."""
+        question = self._job.pending_question() if isinstance(self._job, EmulatorJob) else None
+        if self._question_dialog is not None and question != self._question_asked:
+            self._question_dialog.destroy()
+            self._question_dialog = None
+        if question is None or self._question_dialog is not None:
+            return
+        job, minutes = self._job, emulator.INSTALL_STALL_SECONDS // 60
+        dialog = tk.Toplevel(self.root, bg=T.PANEL)
+        dialog.title("Is Vita3K still installing?")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        body = tk.Frame(dialog, bg=T.PANEL)
+        body.pack(fill="both", expand=True, padx=18, pady=16)
+        for content, font, colour in (
+            ("VitaForge can't tell whether the install is still running", T.FONT_SECTION, T.TEXT),
+            (f"Vita3K is still busy, but for {minutes} minutes it has not started on another file or made the "
+             "current one bigger. The install may have failed, or be doing something VitaForge can't see.",
+             T.FONT, T.TEXT),
+            ("If a Vita3K window shows an error, or its list of games with nothing being installed, the install "
+             "has ended.", T.FONT, T.TEXT),
+            ("Closing Vita3K during an install can leave this game incomplete in Vita3K. If you are not sure, keep "
+             f"waiting: VitaForge will ask again in {minutes} minutes.", T.FONT, T.WARNING),
+        ):
+            tk.Label(body, text=content, font=font, bg=T.PANEL, fg=colour, justify="left", anchor="w",
+                     wraplength=520).pack(fill="x", pady=(0, 10))
+
+        def choose(close: bool) -> None:
+            try:
+                job.answer(question, close)
+            except OSError as exc:
+                self._set_status(f"Could not pass that on, try again: {exc}")
+                return
+            self._show_install_question()
+
+        buttons = tk.Frame(body, bg=T.PANEL)
+        buttons.pack(fill="x")
+        self._button(buttons, "Keep waiting", lambda: choose(False), kind="primary").pack(side="right")
+        self._button(buttons, "Close Vita3K", lambda: choose(True)).pack(side="right", padx=(0, 8))
+        dialog.protocol("WM_DELETE_WINDOW", lambda: choose(False))
+        dialog.bind("<Escape>", lambda _event: choose(False))
+        dialog.lift()
+        self._question_dialog, self._question_asked = dialog, question
+
     def _cancel_inspection(self) -> None:
         if self._job:
             try:
@@ -839,7 +1135,8 @@ class VitaForgeApp:
                 self._set_status(f"Could not cancel inspection: {exc}")
                 return
             self.cancel_button.config(state="disabled")
-            self._set_status("Canceling inspection…")
+            self._set_status(self._job.stopping_status() if isinstance(self._job, EmulatorJob)
+                             else f"Canceling: {self._job.label.lower()}…")
 
     def _close(self) -> None:
         if self._job:
@@ -862,17 +1159,34 @@ class VitaForgeApp:
             if self._closing:
                 self.root.destroy()
                 return
+            self._show_install_question()
             self._set_busy(False, str(exc))
             return
         if result is None:
+            self._show_install_question()
+            if self._question_dialog is not None:
+                self._set_status("VitaForge can't tell whether Vita3K is still installing. Answer the question "
+                                 "window.")
+            elif isinstance(self._job, EmulatorJob) and self._job.cancel_reason:
+                self._set_status(self._job.stopping_status())
+            elif isinstance(self._job, (EmulatorJob, BuildJob)) and not self._job.cancel_reason:
+                self._set_status(self._job.progress() or "Starting…")
             self.root.after(80, lambda: self._poll_task(project))
             return
+        files = getattr(self._job, "files", None)
+        build = self._job if isinstance(self._job, BuildJob) else None
         self._job = None
         if self._closing:
             self.root.destroy()
             return
+        self._show_install_question()
         try:
-            self.inspections.save_snapshot(project, result)
+            if build:
+                # The builder returns what happened; the saved result is made here, by the project's owner.
+                result = packaging.build_result(artifact_metadata("source", build.source), result, build.package_path)
+            self.inspections.save_snapshot(project, result, files)
+            if build and build.package_path:
+                self.store.attach(project, "vpk", build.package_path)
         except (ProjectError, OSError) as exc:
             self._set_busy(False, "Inspection snapshot could not be saved.")
             messagebox.showerror("Inspection failed", str(exc), parent=self.root)
@@ -880,7 +1194,8 @@ class VitaForgeApp:
         self._set_busy(False)
         self.selected_report = result["id"]
         self.current_tab = "inspections"
-        self._set_status(f"Saved {KIND_LABELS.get(result.get('kind'), 'inspection')} snapshot for {result['artifact']['name']}.")
+        what = result.get("title") or KIND_LABELS.get(result.get("kind"), "inspection")
+        self._set_status(f"Saved {what} snapshot for {result['artifact']['name']}.")
         self._refresh()
 
 

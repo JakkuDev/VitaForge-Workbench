@@ -24,6 +24,8 @@ for _path in (_VITA_HOME / "vendor", _VITA_HOME / "deps"):
 
 from vita_porter import scan, vpk  # noqa: E402
 
+from . import runtime_risks  # noqa: E402  (needs the vendor path added above)
+
 CAPABILITY_LEVELS = ("supported", "experimental", "unsupported", "unknown")
 SEVERITIES = ("blocker", "warning", "info", "pass")
 KIND_LABELS = {"source": "Source", "executable": "Executable", "vpk": "VPK package"}
@@ -71,6 +73,7 @@ def _artifact_path(path: str | Path) -> Path:
 
 
 def inspect_source(path: str | Path, limits: Limits | None = None) -> dict:
+    limits = limits or DEFAULT_LIMITS
     root = _artifact_path(path)
     if not root.is_dir():
         raise InspectionError("Source inspection needs a folder.")
@@ -83,9 +86,14 @@ def inspect_source(path: str | Path, limits: Limits | None = None) -> dict:
         max_image_bytes=limits.max_source_image_bytes,
         max_read_bytes=limits.max_source_read_bytes,
     )
+    report["vita_runtime_risks"] = runtime_risks.check(root, limits)
     # Ensure the structured payload is valid JSON before it is offered for persistence.
     json.dumps(report, allow_nan=False)
     details = scan.format_report(report)
+    if report["vita_runtime_risks"]:
+        details += "\n\nVita runtime risks (SDL_Renderer):\n" + "\n".join(
+            f"  [{risk['id']}] " + runtime_risks.describe(risk).replace("\n", "\n    ")
+            for risk in report["vita_runtime_risks"])
 
     findings: list[dict] = []
     stop = report.get("stop")
@@ -95,6 +103,9 @@ def inspect_source(path: str | Path, limits: Limits | None = None) -> dict:
         findings.append(_finding("blocker", "Port blocker", str(blocker)))
     for item in report.get("findings", []):
         findings.append(_finding("warning", "Compatibility finding", str(item)))
+    for risk in report["vita_runtime_risks"]:
+        findings.append(_finding(
+            risk["severity"], f"Vita runtime risk: {risk['title']}", runtime_risks.describe(risk)))
     if not findings:
         findings.append(_finding(
             "info", "Static scan",
@@ -112,7 +123,10 @@ def inspect_source(path: str | Path, limits: Limits | None = None) -> dict:
         _capability("supported", "Source project inspection",
                     "Scans source files, build metadata, dependencies, assets and portability risks with the vendored ps-vita-porter scanner."),
         _capability("unsupported", "Automatic source porting",
-                    "VitaForge only analyses source in P0. It does not rewrite code, build a Vita target, install packages or produce a VPK."),
+                    "Inspection only reads the source. Build package can build a VPK, and drafts a Vita build when the source has none. "
+                    "A draft adds its own files to a copy of the source and can redirect some of the game's calls to them; it does "
+                    "not edit the game's code. VitaForge does not install build tools or libraries, or put anything on a physical "
+                    "Vita. Test in emulator does install the package, in Vita3K."),
         _capability("unknown", "Runtime and hardware compatibility",
                     "Static heuristics cannot prove that a port will compile, run correctly or behave the same on Vita hardware."),
     ]
@@ -275,13 +289,13 @@ def inspect_executable(path: str | Path, limits: Limits | None = None) -> dict:
         capabilities.append(_capability(
             "experimental", "32-bit x86 recompiler path",
             "Candidate only. The separate experimental core handles narrow 32-bit x86 ELF-object probes, not "
-            "Windows PE executables, and it is not connected to this P0 preview.",
+            "Windows PE executables, and it is not connected to this preview.",
         ))
     capabilities += [
         _capability("unsupported", "Executing imported binaries",
                     "VitaForge treats selected executables as data and never launches them."),
         _capability("unknown", "Instruction-level and runtime coverage",
-                    "P0 does not disassemble code. Static imports can miss dynamically loaded APIs, and packed or "
+                    "This inspection does not disassemble code. Static imports can miss dynamically loaded APIs, and packed or "
                     "obfuscated binaries may be misinterpreted."),
     ]
     kind = "managed CLR" if parsed["managed"] else "native"
@@ -416,7 +430,8 @@ def inspect_vpk(
         ),
         _capability(
             "unknown", "Vita3K launch compatibility",
-            "No emulator run was performed in P0. A structurally valid package does not prove that it boots or plays correctly.",
+            "This inspection did not run the package. A structurally valid package does not prove that it boots or plays "
+            "correctly. To try it in Vita3K on Windows, use Test in emulator.",
         ),
         _capability(
             "unknown", "Physical PS Vita compatibility",

@@ -6,17 +6,26 @@ import struct
 
 MAGIC = b"\0PSF"
 FMT_UTF8S, FMT_UTF8, FMT_INT = 0x0004, 0x0204, 0x0404
+# A real param.sfo is a few KiB with about twenty short values. Entries may point at the same bytes, so without
+# these limits a tiny file can claim gigabytes.
+MAX_BYTES, MAX_ENTRIES, MAX_VALUE = 1 << 20, 256, 4096
 
 
 def parse(data: bytes) -> dict:
     if data[:4] != MAGIC:
         raise ValueError("not a param.sfo (no \\0PSF magic)")
+    if len(data) > MAX_BYTES:
+        raise ValueError("param.sfo is too large")
     _ver, key_start, data_start, count = struct.unpack("<IIII", data[4:20])
+    if count > MAX_ENTRIES:
+        raise ValueError(f"param.sfo has too many entries ({count})")
     out = {}
     for i in range(count):
         koff, fmt, length, _maxlen, doff = struct.unpack("<HHIII", data[20 + 16 * i:36 + 16 * i])
+        if length > MAX_VALUE:
+            raise ValueError("param.sfo has a value that is too long")
         k0 = key_start + koff
-        key = data[k0:data.index(b"\0", k0)].decode("utf-8", "replace")
+        key = data[k0:data.index(b"\0", k0, k0 + 256)].decode("utf-8", "replace")
         raw = data[data_start + doff:data_start + doff + length]
         if fmt == FMT_INT:
             out[key] = struct.unpack("<I", raw[:4])[0]

@@ -1,8 +1,19 @@
 # VitaForge v0.6.1 recompiler probe
 
-The v0.6.1 pipeline translates a constrained 32-bit i386 relocatable ELF object to C. It handles the arithmetic and direct control-flow instructions covered by the fixtures. The guest uses a 4 KiB flat address space and a probe-specific calling convention. A fault returns a nonzero status without updating the caller's result.
+The v0.6.1 pipeline translates a constrained 32-bit i386 relocatable ELF object to C. It handles the arithmetic and direct control-flow instructions covered by the fixtures. The guest uses a 4 KiB flat address space and a probe-specific calling convention. A fault that is detected returns a nonzero status without updating the caller's result. Some are not detected; see [known limits](#known-limits).
 
 Input must contain one executable `.text` section and a `probe` entry at an instruction boundary. Relocations that affect `.text` are rejected with their offsets, types and symbol names. Effective addresses use 32-bit registers. Segment prefixes on memory accesses are rejected. LEA and NOP can carry segment prefixes because they do not access memory. Supported stack forms include 32-bit PUSH/POP (including ESP), near CALL and near RET with optional unsigned 16-bit stack cleanup. The translator does not load executables, link arbitrary ELF objects or translate Windows games.
+
+## Known limits
+
+A separate AI session reviewed this version on 24 December 2026. It was not reviewed by an outside person. The review found no wrongly translated instructions in its tests, and these limits:
+
+- **Stack:** input values sit below the stack in guest memory, from address 256. Code that uses more than about 3.3 KB of stack (3,328 bytes with the full 64 inputs) can overwrite them and return a wrong result with a success status. Reads and writes outside the 4 KiB guest memory are detected.
+- **Null pointers:** addresses 0 to 255 can be read and written and start as zero, so using a null pointer does not fault.
+- **Code read as data:** the bytes of `.text` are not in guest memory. Code that reads constants stored there gets whatever guest memory holds at that address, usually zero, or a fault.
+- **Refused input:** a `translated.c` from an earlier run is left in place. Check the exit status before building.
+- **Unrecognised sections:** a section of an unrecognised type that applies to `.text` is ignored, not refused.
+- **Size:** there is no limit on the size of an input. One million instructions took about a minute to translate.
 
 ## Input trust
 

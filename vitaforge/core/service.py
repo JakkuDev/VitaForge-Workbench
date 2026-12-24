@@ -2,17 +2,24 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .emulator import VERDICTS as TEST_VERDICTS
+from .packaging import VERDICTS as BUILD_VERDICTS
 from .inspections import KIND_LABELS, run_inspection
 from .limits import DEFAULT_LIMITS, Limits
 from .projects import (
     REPORT_ID_RX, Project, ProjectError, ProjectStore, _read_limited_text, atomic_write_text, utc_now,
 )
 from .reports import render_markdown, render_text
+
+_EVIDENCE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*\.(png|log)")
+MAX_ENTRY_SUMMARY = 500
+MAX_EVIDENCE_BYTES = 64 * 1024 * 1024
 
 
 def _report_id(kind: str) -> str:
@@ -80,15 +87,26 @@ class InspectionService:
         return result
 
     @staticmethod
+    def _outcome_label(result: dict) -> dict:
+        data = result.get("data")
+        if not isinstance(data, dict):
+            return {}
+        verdicts = {"emulator-test": TEST_VERDICTS, "package-build": BUILD_VERDICTS}.get(data.get("type"), {})
+        label = verdicts.get(data.get("verdict"))
+        return {"run_title": result["title"], "run_outcome": label} if label else {}
+
+    @staticmethod
     def _entry(result: dict) -> dict:
         report_id = result["id"]
         relative_dir = Path("reports") / report_id
         return {
+            **InspectionService._outcome_label(result),
             "id": report_id,
             "kind": result["kind"],
             "created_at": result["created_at"],
             "status": result["status"],
-            "summary": result["summary"],
+            # The full text is in result.json; a long one here would use up the project file's size limit.
+            "summary": result["summary"][:MAX_ENTRY_SUMMARY],
             "artifact_name": result["artifact"]["name"],
             "artifact_path": result["artifact"]["path"],
             "blocker_count": len(result["blockers"]),
@@ -98,7 +116,12 @@ class InspectionService:
             "report_text": str(relative_dir / "report.txt"),
         }
 
-    def save_snapshot(self, project: Project, result: dict) -> None:
+    def save_snapshot(self, project: Project, result: dict, files: dict[str, bytes] | None = None) -> None:
+        """Save a result, plus optional evidence files (screenshots and logs) in the same folder."""
+        files = files or {}
+        if (any(not _EVIDENCE_NAME.fullmatch(name) for name in files)
+                or sum(map(len, files.values())) > MAX_EVIDENCE_BYTES):
+            raise ProjectError("Evidence files have unsupported names or are too large.")
         entry = self._entry(result)
         report_id = entry["id"]
         if not REPORT_ID_RX.fullmatch(report_id):
@@ -123,6 +146,8 @@ class InspectionService:
                 staged.mkdir()
                 for name, text in payloads.items():
                     atomic_write_text(staged / name, text)
+                for name, content in files.items():
+                    (staged / name).write_bytes(content)
                 if report_dir.exists():
                     raise ProjectError("Inspection report id collision.")
                 staged.rename(report_dir)

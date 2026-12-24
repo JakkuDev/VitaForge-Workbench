@@ -1,0 +1,50 @@
+# Endless Sky (https://endless-sky.github.io/). Point the converter at the game's "images" folder.
+# This describes how the game names and draws its images. It contains none of its code or artwork.
+name = "Endless Sky"
+alpha = "premultiplied"
+# "ship/hawk-03@sw.png": sprite "ship/hawk", blend "-", frame 3, variant "@sw" (a colour mask).
+# "@1x" marks artwork that must never be shrunk. The digits may be missing, which means frame 0.
+pattern = '(?P<name>.+?)(?:(?P<blend>[-+^~=])(?P<frame>\d*))?(?P<variant>@sw)?(?P<keep>@1x)?'
+# Fonts are measured pixel by pixel as they load, so the game needs the original files.
+# No double-resolution artwork is needed on a 960x544 screen.
+exclude = ["font/*", "*@2x.*"]
+
+[blend]
+"-" = "alpha"
+"+" = "additive"
+"^" = "half-additive"
+"~" = "half-additive"
+"=" = "premultiplied"
+
+# The game draws everything in space at half its image size (at 100% zoom), so half-size artwork loses little there.
+[[rule]]
+match = ["ship/*", "effect/*", "projectile/*", "asteroid/*", "hardpoint/*"]
+scale = 0.5
+pack = "shared"
+
+# Three frames of 4800x4800: at half size this image alone would take 48 MB.
+[[rule]]
+match = ["star/smoke ring*"]
+scale = 0.25
+load = "demand"
+
+# These are loaded one at a time as they are needed, so each gets its own sheet.
+[[rule]]
+match = ["planet/*", "star/*"]
+scale = 0.5
+load = "demand"
+
+[[rule]]
+match = ["land/*", "outfit/*", "scene/*", "thumbnail/*"]
+load = "demand"
+
+# Tiny and few, so not worth compressing.
+[[rule]]
+match = ["icon/*"]
+format = "rgba8"
+pack = "shared"
+
+# Menus, labels and the map are drawn at full size.
+[[rule]]
+match = ["*"]
+pack = "shared"

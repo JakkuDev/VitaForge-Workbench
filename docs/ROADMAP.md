@@ -1,41 +1,67 @@
 # VitaForge roadmap
 
-This roadmap follows measured compatibility and published verification. It does not promise support for arbitrary Windows games. VitaForge remains experimental, and emulator results do not establish physical Vita compatibility.
+This roadmap follows measured compatibility and published test results. It does not promise support for any particular Windows game. VitaForge remains experimental, and emulator results do not show that something works on a physical Vita.
 
-## Current milestones
+## 0.7.0 preview
 
-### v0.6.1 core stability — implementation complete, independent review pending
+This preview adds building and emulator testing to the desktop app:
 
-- Preserve the documented i386 ELF input boundary and reject unsupported instructions, operands, relocations and memory forms with diagnostics.
-- Keep the native 32-bit and 64-bit regression suites reproducible. The current suite passes 667,370 checks on each architecture, including diagnostic fixtures.
-- Keep the VitaSDK build repeatable. The `RECP00601` package passed 16,389 checks in Vita3K.
-- Obtain independent review of the current core changes and resolve any release-blocking findings.
-- Maintain separate emulator and physical Vita evidence. Physical hardware testing has not been completed.
+- Build package, using your own VitaSDK
+- drafted Vita builds for simple SDL2 games that have none, with saving, screen scaling and button mapping
+- Test in emulator, using Vita3K on Windows
+- warnings about code that is likely to fail on a Vita
+- an experimental, command-line image converter
 
-### Desktop P0.1 stability — implementation complete, independent review pending
+The [release notes](RELEASE-0.7.0-PREVIEW.md) list what was tested and the known problems.
 
-- Maintain safe, bounded, read-only inspection of source trees, PE metadata and VPK structure.
-- Preserve project persistence, report exports, cancellation, deadlines and recovery behavior.
-- Keep the 54-test regression suite and Windows smoke evidence current.
-- Obtain independent review. Start P1 only after the P0.1 stability gate is accepted.
+### A change to the earlier plan
 
-## Next development work
+The previous roadmap said that the core and the desktop app would be independently reviewed before new features were added. **The reviews came later than promised:** after the new features were built, but before this release.
 
-### Licar native and hybrid Vita builds
+They were done by separate AI sessions that did not write the code. No outside person has reviewed any part of VitaForge, and none of the reviews used a physical Vita.
 
-The native port uses upstream Licar revision `3fc1f3e48d0a1b1d6f159d61b3e2784734e1b7c7`. The hybrid build uses generated C for drift state and friction, longitudinal braking friction, rear-wheel drive direction, and the speed-dependent steering coefficient. Tests compare each selection against the native reference and verify a complete deterministic replay. See [the Licar demonstration](LICAR.md).
+| Part | Result of the AI review |
+|---|---|
+| Core v0.6.1, the i386-to-C translator | No wrongly translated instructions found in its tests. Three faults around the translation remain, listed under [known limits](../v06/README.md#known-limits) |
+| Original desktop app (P0.1): projects, inspection, history and exports | Four faults found and fixed. Smaller ones are in the release notes |
+| Build package, drafted builds, Test in emulator, screen and button help | Reviewed, with the faults left for later in the release notes |
+| Image converter | Reviewed. Its output has not been tried in Vita3K or on a Vita |
+
+The core's code has not changed since 0.6.1-rc2. Reviews by other people are welcome.
+
+## Next
+
+### Desktop workbench
+
+- Add home screen (LiveArea) art and OpenGL support to drafted builds.
+- Do more of what Gigalomania needed by hand: point out missing libraries, handle `sdl.h` and `SDL.h` being different names, and tell the game where its data is.
+- Fix the faults found while testing this preview, such as two windows saving at the same moment. The release notes list them.
+- Find out why the drafted LBreakoutHD crashes after starting.
+- Close the known gaps in drafted save folders: settings containing `..` or a list of folders, folder names with spaces, and an incomplete list of paths written into a game's code.
+- Try more games, including one that uses SDL's GameController support.
+
+- Make inspection more complete: say which folders it did not read as code, skip and list a file that is too large instead of stopping, and stop treating `/*` inside quoted text as a comment.
+
+### Hardware
+
+- Test on a physical Vita. No physical Vita result exists yet for the core, drafted builds or Licar.
+
+### Core and Licar
+
+- Fix the three faults the core review found: a deep stack that overwrites the input values, old output left behind when an input is refused, and unrecognised sections that are ignored. The fixes change the generated C, so the Vita package must be rebuilt and run in Vita3K again.
+- Add tests for the four cases the review found untested.
+
+The native port uses upstream Licar revision `3fc1f3e48d0a1b1d6f159d61b3e2784734e1b7c7`. The hybrid build uses generated C for five vehicle-physics decisions. See [the Licar demonstration](LICAR.md).
 
 - Measure audio continuity and sustained frame pacing on a physical Vita.
 - Profile and improve larger maps such as LC1. The current renderer can spend tens of seconds building the map in Vita3K.
-- After Core review, use the material-friction probe to test arithmetic right shift, sign branches, and byte-register decrement. The full steering update and wheel-force calculation also depend on multiplication, signed division or fixed-point rounding that the stable profile does not handle.
-- Keep native and hybrid artifacts independently identifiable and test recorded saves across relaunch.
+- Use the material-friction probe to test arithmetic right shift, sign branches and byte-register decrement. The full steering update and wheel-force calculation also need multiplication, signed division or fixed-point rounding that the stable profile does not handle.
+- Keep native and hybrid builds separately identifiable, and test recorded saves across relaunch.
 
-### Public workbench and community use
+### Publishing
 
-- Keep clean setup, build, architecture, limitations and test evidence accurate as the tools change.
-- Accept issue reports and contributions with reproducible inputs and clear scope.
-- Complete independent core and desktop reviews and keep the experimental release checklist current.
-- Review third-party notices before distributing VPKs or bundled dependencies.
-- Publish releases only after their evidence and known limitations are documented.
+- Keep the setup guides, limits and test results accurate as the tools change.
+- Settle third-party notices before sharing any ready-made VPK. Until then, releases are source only.
+- Publish a release only after its evidence and known limits are written down.
 
-The public repository contains the VitaForge core, desktop workbench and reproducible example fixtures.
+The public repository contains the core, the desktop workbench and small example fixtures. It contains no game files.

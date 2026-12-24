@@ -1,10 +1,21 @@
 # VitaForge project status
 
+This page covers the core translator. For the desktop app, see the [0.7.0 preview release notes](docs/RELEASE-0.7.0-PREVIEW.md). The core's code is the same in 0.7.0 preview as in v0.6.1-rc2.
+
+## Independent review of v0.6.1
+
+A separate AI session that did not write the code reviewed the core at v0.6.1-rc2 on 24 December 2026. **It was not reviewed by an outside person,** and nothing in the review ran in Vita3K or on a Vita.
+
+- **Result:** no wrongly translated instructions in about 266,000 single-instruction runs and 1,375 random C programs, each with 3,000 inputs. About 235,000 damaged input files caused no crash or hang.
+- **Repeated:** both native suites passed again, 667,370 checks each on 32-bit and 64-bit. The Licar example passed 144 on each.
+- **Faults found, not fixed yet:** a deep stack can overwrite the input values and still report success, a refused input leaves old output behind, and an unrecognised section that applies to the code is ignored. See [known limits](v06/README.md#known-limits).
+- **Gaps in the tests:** planted errors in four cases were not caught by the behaviour tests: OR not clearing the carry flag, negative address offsets, stack cleanup above 255 bytes, and refusing code that ends mid-instruction. The current code handles all four correctly.
+
 ## Published source prerelease
 
-[Workbench v0.6.1-rc2](https://github.com/JakkuDev/VitaForge-Workbench/releases/tag/v0.6.1-rc2) is the experimental source baseline. The tagged export passed 56 Desktop tests in WSL and native Windows. The Licar-derived example passed 144 checks on each native x86 ABI. The separate hybrid demonstration executes five translated vehicle-physics functions in Vita3K. Independent review, broader adversarial security testing, physical Vita verification and the notices required for distributing VitaSDK-linked binaries remain open.
+[Workbench v0.6.1-rc2](https://github.com/JakkuDev/VitaForge-Workbench/releases/tag/v0.6.1-rc2) is the version the core results below apply to. The tagged export passed 56 Desktop tests in WSL and native Windows. The Licar-derived example passed 144 checks on each native x86 ABI. The separate hybrid demonstration executes five translated vehicle-physics functions in Vita3K. Broader adversarial security testing, physical Vita verification and the notices required for distributing VitaSDK-linked binaries remain open.
 
-## Unreleased v0.6.1 validation and stack semantics
+## v0.6.1 validation and stack semantics
 
 The translator validates the ELF32 i386 relocatable object, executable text, probe symbol and instruction boundaries. Unresolved text relocations report offset, type and symbol. Memory-access segment overrides, 16-bit addresses and unsupported control-flow prefixes fail with diagnostics. LEA and NOP may carry segment prefixes because they do not access memory. The stack fixture covers near RET cleanup, PUSH ESP, PUSH through ESP-relative memory, POP ESP, bounds faults and unchanged output on failure.
 
@@ -12,12 +23,13 @@ The translator validates the ELF32 i386 relocatable object, executable text, pro
 - **Native 32-bit:** all six binaries ran natively in direct WSL. Passed 16,389 main, 65,537 byte flags, 41,968 arithmetic, 393,702 byte register, 149,760 flag helper and 14 stack checks (667,370 total).
 - **VitaSDK:** verified `v06/build-vita/recomp_test_v061.vpk` and cross-compiled all four generated fixtures. The working checkout and clean source export produced byte-identical VPKs after ZIP metadata normalization (SHA-256 `2b87735c0b480ce4e97a89c466d4b7bc42e7dbf407da5a84471c9403e12e8477`). v0.6.1 uses `RECP00601`, preserving the previous emulator installation. The final verification rebuild reproduced the same SHA-256.
 - **Vita3K:** verified the installed bytes against the documented VPK and ran RECP00601 on Windows Vita3K v0.2.1 build 4710-084de54bd. The display reported 16,389/16,389, zero failures and PASS. Physical Vita hardware remains untested.
-- **Independent QA:** pending for this revision. An opt-in GitHub Actions workflow is prepared for the full native host suite. It has no GitHub run yet.
+- **Independent QA:** reviewed by a separate AI session, not by an outside person. See [the review](#independent-review-of-v061) above. An opt-in GitHub Actions workflow can run the full native host suite. It has to be started by hand.
 
-See [the v0.6.1 build guide](v06/README.md) for clean setup. Stabilize this version and finish independent QA before v0.7.
+See [the v0.6.1 build guide](v06/README.md) for clean setup. The short commit names on this page come from earlier development history and are not in this repository.
 
-## Unreleased v0.6.1 Stage 2 (branch v0.6)
-The recovered test fixtures now run automatically in ./v06/test.sh. Native x86 assembly supplies independent arithmetic and CPU flag expectations. Signed and unsigned branch masks, edge and seeded operands, byte-register extraction and preservation, and unsupported flag-dependent operations are covered.
+## v0.6.1 Stage 2 (development history)
+
+The recovered test fixtures now run automatically in ./v06/test.sh. Native x86 assembly supplies the expected arithmetic results and CPU flags. The expected branch results and byte-register results are worked out in C. Signed and unsigned branch masks, edge and seeded operands, byte-register extraction and preservation, and unsupported flag-dependent operations are covered.
 
 Per native architecture (32-bit and 64-bit, UBSan/bounds enabled):
 - Main suite: 16,389/16,389.
@@ -31,7 +43,7 @@ Reproducibility: main generated source matches the tracked baseline; all three p
 VitaSDK: main VPK built and verified; generated fixture sources cross-compiled to ARM objects. Native x86 differential oracles are host-only. No Stage 2 emulator or hardware execution yet. Remaining stages address ELF validation, instruction safety, memory/stack faults, RET/PUSH/POP, segment overrides, setup and final QA.
 
 
-## Unreleased v0.6.1 Stage 1 (branch v0.6)
+## v0.6.1 Stage 1 (development history)
 
 Stage 1 recovers the interrupted work on top of v0.6 (`3af293d`):
 - Restored PUSH/POP translation, which had been accidentally dropped while consolidating control-flow handling.
@@ -50,7 +62,7 @@ Stage 1 limitations: indirect calls/jumps are rejected rather than supported; on
 
 ## Historical release v0.6
 
-The commands and RECP00006 package below describe the historical v0.6 checkout at `3af293d`. The current branch builds and checks RECP00601. Use the same toolchain and Python environment as v0.4/v0.5, along with host multilib support (`gcc-multilib`) for 32-bit native test execution. Install v06/build-vita/recomp_test_v06.vpk via Install Archive in Vita3K.
+The commands and RECP00006 package below describe the historical v0.6 checkout at `3af293d`. The current version builds and checks RECP00601. Use the same toolchain and Python environment as v0.4/v0.5, along with host multilib support (`gcc-multilib`) for 32-bit native test execution. Install v06/build-vita/recomp_test_v06.vpk via Install Archive in Vita3K.
 
 ### Test Results & Verification
 - **Native 32-bit (Ubuntu host):** 16,389/16,389 passed (16,384 comparisons plus 5 invalid-length checks).
@@ -73,4 +85,4 @@ The commands and RECP00006 package below describe the historical v0.6 checkout a
 
 ## Next milestone
 
-After v0.6.1 passes its remaining gates, use a measured game workload to prioritize the next instruction and runtime features.
+Fix the three faults from the review, add the missing tests, then rebuild the package and run it in Vita3K again. After that, use a measured game workload to prioritize the next instruction and runtime features.

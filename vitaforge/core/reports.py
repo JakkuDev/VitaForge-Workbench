@@ -43,7 +43,7 @@ def render_markdown(result: dict) -> str:
     kind = result.get("kind", "unknown")
     artifact = result.get("artifact", {})
     lines = [
-        f"# VitaForge inspection: {_inline(KIND_LABELS.get(kind, kind))}",
+        f"# VitaForge inspection: {_inline(result.get('title') or KIND_LABELS.get(kind, kind))}",
         "",
         f"- **Artifact:** {_code_span(artifact.get('name', 'unknown'))}",
         f"- **Path:** {_code_span(artifact.get('path', ''))}",
@@ -101,7 +101,7 @@ def render_text(result: dict) -> str:
     lines = [
         "VitaForge inspection report",
         "===========================",
-        f"Kind:       {KIND_LABELS.get(kind, kind)}",
+        f"Kind:       {result.get('title') or KIND_LABELS.get(kind, kind)}",
         f"Artifact:   {artifact.get('name', 'unknown')}",
         f"Path:       {artifact.get('path', '')}",
         f"Inspected:  {result.get('created_at', '')}",

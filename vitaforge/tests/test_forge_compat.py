@@ -51,7 +51,8 @@ class LegacyWrapperTests(unittest.TestCase):
                 continue
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("recomp-test", text, path)
-            self.assertNotIn("wsl.exe", text, path)
+            if path != app_root / "builder" / "command.py":  # the one place allowed to reach WSL
+                self.assertNotIn("wsl.exe", text, path)
 
     def test_backend_has_no_tkinter_or_process_execution(self):
         core = Path(__file__).resolve().parent.parent / "core"

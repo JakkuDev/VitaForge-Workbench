@@ -1,0 +1,3 @@
+# Only needed for "forge.py images". Pillow reads and resizes; ispc_texcomp is Intel's DXT compressor (MIT).
+pillow==13.0.0
+ispc_texcomp==1.0.1

@@ -34,7 +34,7 @@ import re
 import tomllib
 from collections import Counter, defaultdict
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from vita_porter.common import OK, PROBLEM, emit_json, find_project, human, is_ud_repo, usage
 from vita_porter.images import sniff
@@ -536,6 +536,10 @@ def pick_asset_dir(root: Path, cfg: dict, override: str | None) -> Path | None:
     if override:
         return Path(override) if Path(override).is_absolute() else root / override
     src = cfg.get("assets", {}).get("source")
+    if src:
+        # Checked before the disk is touched: on Windows, looking at \\server\share contacts that server.
+        if PureWindowsPath(src).anchor or PurePosixPath(src).anchor or ".." in PureWindowsPath(src).parts:
+            raise ScanLimitError("vita.toml [assets] source must be a folder inside the attached source folder")
     if src and (root / src).is_dir():
         return root / src
     for d in ASSET_DIR_NAMES:
