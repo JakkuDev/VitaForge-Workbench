@@ -2,9 +2,13 @@
 
 This roadmap follows measured compatibility and published test results. It does not promise support for any particular Windows game. VitaForge remains experimental, and emulator results do not show that something works on a physical Vita.
 
+## 0.7.1 preview
+
+This preview gives the desktop app a clearer window, adds **Copy for AI** for failed builds and tests, and fixes the faults found while testing 0.7.0. The [release notes](RELEASE-0.7.1-PREVIEW.md) list what was tested and the known problems.
+
 ## 0.7.0 preview
 
-This preview adds building and emulator testing to the desktop app:
+This preview added building and emulator testing to the desktop app:
 
 - Build package, using your own VitaSDK
 - drafted Vita builds for simple SDL2 games that have none, with saving, screen scaling and button mapping
@@ -12,11 +16,11 @@ This preview adds building and emulator testing to the desktop app:
 - warnings about code that is likely to fail on a Vita
 - an experimental, command-line image converter
 
-The [release notes](RELEASE-0.7.0-PREVIEW.md) list what was tested and the known problems.
+See its [release notes](RELEASE-0.7.0-PREVIEW.md).
 
 ### A change to the earlier plan
 
-The previous roadmap said that the core and the desktop app would be independently reviewed before new features were added. **The reviews came later than promised:** after the new features were built, but before this release.
+The previous roadmap said that the core and the desktop app would be independently reviewed before new features were added. **The reviews came later than promised:** after the new features were built, but before 0.7.0 was released.
 
 They were done by separate AI sessions that did not write the code. No outside person has reviewed any part of VitaForge, and none of the reviews used a physical Vita.
 
@@ -25,6 +29,7 @@ They were done by separate AI sessions that did not write the code. No outside p
 | Core v0.6.1, the i386-to-C translator | No wrongly translated instructions found in its tests. Three faults around the translation remain, listed under [known limits](../v06/README.md#known-limits) |
 | Original desktop app (P0.1): projects, inspection, history and exports | Four faults found and fixed. Smaller ones are in the release notes |
 | Build package, drafted builds, Test in emulator, screen and button help | Reviewed, with the faults left for later in the release notes |
+| The new window, Copy for AI and the fixes in 0.7.1 | Reviewed. The small faults that the review found are fixed. |
 | Image converter | Reviewed. Its output has not been tried in Vita3K or on a Vita |
 
 The core's code has not changed since 0.6.1-rc2. Reviews by other people are welcome.
@@ -35,7 +40,6 @@ The core's code has not changed since 0.6.1-rc2. Reviews by other people are wel
 
 - Add home screen (LiveArea) art and OpenGL support to drafted builds.
 - Do more of what Gigalomania needed by hand: point out missing libraries, handle `sdl.h` and `SDL.h` being different names, and tell the game where its data is.
-- Fix the faults found while testing this preview, such as two windows saving at the same moment. The release notes list them.
 - Find out why the drafted LBreakoutHD crashes after starting.
 - Close the known gaps in drafted save folders: settings containing `..` or a list of folders, folder names with spaces, and an incomplete list of paths written into a game's code.
 - Try more games, including one that uses SDL's GameController support.

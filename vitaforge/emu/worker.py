@@ -5,10 +5,12 @@ import hashlib
 import json
 import re
 import sys
+import threading
 from pathlib import Path
 
 from ..core import emulator
-from ..core.projects import ProjectError, ProjectStore, atomic_write_text, default_config_dir
+from ..core.job_folder import discard, watch_app
+from ..core.projects import ProjectError, ProjectStore, atomic_write_text, default_config_dir, describe_error
 from ..core.service import artifact_metadata
 from .vita3k_win32 import Vita3KSession, find_vita3k, read_config
 
@@ -25,7 +27,8 @@ def _installed_hash(exe: Path, title_id: str) -> str | None:
     return hashlib.sha256(data).hexdigest()
 
 
-def run(project_root: str, steps_file: str, out_dir: Path, session_type=Vita3KSession) -> dict:
+def run(project_root: str, steps_file: str, out_dir: Path, session_type=Vita3KSession,
+        app_gone=lambda: False) -> dict:
     steps = emulator.parse_steps(Path(steps_file).read_text(encoding="utf-8"))
     store = ProjectStore()
     project = store.open(project_root)
@@ -48,7 +51,7 @@ def run(project_root: str, steps_file: str, out_dir: Path, session_type=Vita3KSe
         emulator.images.write_png(out_dir / name, width, height, rgb, color_type=2, bit_depth=8)
 
     def stopping():
-        return (out_dir / emulator.STOP_FILE).exists()
+        return app_gone() or (out_dir / emulator.STOP_FILE).exists()
 
     if stopping():
         raise ProjectError("Emulator test canceled.")
@@ -106,10 +109,18 @@ def run(project_root: str, steps_file: str, out_dir: Path, session_type=Vita3KSe
 def main(args: list[str]) -> int:
     project_root, steps_file, output = args
     out_dir = Path(output).parent
+    # If the app is closed by force, the test ends as if it had been canceled: an install is finished first. If
+    # that install then needs a question answered, Vita3K is left for the user to close.
+    gone = threading.Event()
+    watch_app(gone.set)
     try:
-        payload = json.dumps({"result": run(project_root, steps_file, out_dir)}, ensure_ascii=False, allow_nan=False)
+        result = run(project_root, steps_file, out_dir, app_gone=gone.is_set)
+        payload = json.dumps({"result": result}, ensure_ascii=False, allow_nan=False)
     except (Exception, SystemExit) as exc:
-        payload = json.dumps({"error": f"{type(exc).__name__}: {str(exc)[:2000]}"})
+        payload = json.dumps({"error": describe_error(exc)[:2000]})
+    if gone.is_set():
+        discard(out_dir)
+        return 3
     atomic_write_text(Path(output), payload)
     return 0
 

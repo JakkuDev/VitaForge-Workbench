@@ -27,6 +27,7 @@ sys.path[:0] = [str(APP_ROOT / "vendor"), str(APP_ROOT.parent)]
 from vita_porter import build as porter_build  # noqa: E402
 
 from vitaforge.core import port_draft  # noqa: E402
+from vitaforge.core.projects import describe_error  # noqa: E402
 
 PORTER_REVISION = "a407847"
 MAX_FILES = 50_000
@@ -316,7 +317,7 @@ def main(args: list[str]) -> int:
                                  bool(request.get("draft")), request.get("draft_folder") or port_draft.DRAFT_DIR,
                                  request.get("draft_identity"), canceled)}
     except Exception as exc:
-        payload = {"error": f"{type(exc).__name__}: {str(exc)[:2000]}"}
+        payload = {"error": describe_error(exc)[:2000]}
     finished.set()  # run() has removed its folder
     if canceled.is_set():
         time.sleep(STOP_LIMIT_SECONDS)  # the watcher ends the process

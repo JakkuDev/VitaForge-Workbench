@@ -35,6 +35,16 @@ Every draft also redirects the C and POSIX file calls, using the linker's `--wra
 
 `vitaforge/emu/` installs a VPK in Vita3K on Windows, sends button presses to its window, takes screenshots and saves them with the log. This is the only part that starts a finished package. A result of "Stayed up" says that the program kept running, not that it plays correctly.
 
+### The window
+
+`vitaforge/ui/` draws the main window as one picture on a Tk canvas, with a text box for reports. This stops parts of a page appearing one after another on Windows. It uses Tk alone.
+
+Two windows can have the same project open. They take turns to save, using a lock that the system releases if VitaForge stops.
+
+### Copy for AI
+
+`vitaforge/core/ask_ai.py` writes a question from chosen parts of a failed result and at most 40 log lines. It never opens the game's files. The app makes no network request: the user copies the text and pastes it where they like.
+
 ### Image converter
 
 `vitaforge/textures/` is a separate command-line tool. It shrinks a game's images, compresses them with ispc_texcomp and lays them out on power-of-two sheets with an index. It is not connected to Build package, and the game's own code must be changed to read the result.

@@ -7,14 +7,15 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from time import monotonic
 
 from ..builder.command import SCRIPT, build_command, linux_path, wsl_distribution
 from ..core.emulator import (ANSWER_FILE, FINISHING, INSTALL_FILE, START_TIMEOUT_SECONDS, STOP_FILE,
                              awake_clock)
+from ..core.job_folder import JobFolder
 from ..core.limits import DEFAULT_LIMITS
+from ..core.locks import when_free
 from ..core.port_draft import ADDED_SETTINGS, draft_folder, draft_identity
 from ..core.projects import ProjectError, _read_limited_text, atomic_write_text
 
@@ -23,11 +24,10 @@ INSPECTION_TIMEOUT_SECONDS = 120
 
 
 class InspectionJob:
-    stdin = subprocess.DEVNULL
     label = "Inspection"
 
     def __init__(self, project_root: Path, kind: str, timeout: float = INSPECTION_TIMEOUT_SECONDS):
-        self.temporary = tempfile.TemporaryDirectory(prefix="vitaforge-inspection-")
+        self.temporary = JobFolder()
         self.output = Path(self.temporary.name) / "outcome.json"
         self.clock = self.new_clock()
         self.deadline = self.clock() + timeout
@@ -35,7 +35,8 @@ class InspectionJob:
         try:
             self.process = subprocess.Popen(
                 self.command(project_root, kind),
-                cwd=ROOT, stdin=self.stdin, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                cwd=ROOT, stdin=subprocess.PIPE,  # never written to: it closes when the app goes, stopping the worker
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             )
         except BaseException:
@@ -87,7 +88,14 @@ class InspectionJob:
             self.collect()
             return payload["result"]
         finally:
+            self.close_input()
             self.temporary.cleanup()
+
+    def close_input(self) -> None:
+        try:
+            self.process.stdin.close()
+        except OSError:
+            pass
 
 
 EVIDENCE_PATTERNS = ("shot-*.png", "vita3k.log")
@@ -199,7 +207,6 @@ def _progress(output: Path) -> str:
 class BuildJob(_AskedToStop):
     """A VitaSDK build. Closing the builder's standard input stops it, inside WSL too."""
 
-    stdin = subprocess.PIPE
     label = "Build"
     CANCEL_GRACE_SECONDS = 15
 
@@ -233,17 +240,7 @@ class BuildJob(_AskedToStop):
         return f"The build could not be run {where} (exit code {code})."
 
     def ask_to_stop(self) -> None:
-        try:
-            self.process.stdin.close()
-        except OSError:
-            pass
-
-    def poll(self) -> dict | None:
-        try:
-            return super().poll()
-        finally:
-            if self.process.returncode is not None and self.process.stdin and not self.process.stdin.closed:
-                self.process.stdin.close()
+        self.close_input()
 
     def collect(self) -> None:
         """Keep the log and move a built package into the project before the job folder is removed."""
@@ -279,7 +276,7 @@ class BuildJob(_AskedToStop):
             if not target.exists():
                 partial = target.with_suffix(".partial")
                 shutil.copyfile(package, partial)
-                os.replace(partial, target)
+                when_free(lambda: os.replace(partial, target))
         except OSError as exc:
             raise ProjectError(f"The package was built but could not be saved: {exc}") from exc
         self.package_path = str(target)

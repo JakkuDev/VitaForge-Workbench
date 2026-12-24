@@ -4,15 +4,21 @@ The desktop workbench helps you try to bring a game to the PS Vita. It checks a 
 
 It does **not** convert Windows games automatically, and it does not install other tools for you. This is a preview, and nothing has been tested on a physical Vita. The separate experimental translator is not connected to it.
 
+![The main screen: Check, Build, Test and Get help side by side, with the project's files and latest result below](docs/images/tools.png)
+
+![A failed build: what went wrong, the Copy for AI button and the full report](docs/images/failed-build.png)
+
+Star Hopper is a made-up game with an example build error. The [start page](docs/images/start.png) is what a new user sees first.
+
 ## What you need
 
 | To do this | You need |
 |---|---|
-| Inspect files | Windows with Python 3.13, or Linux with Python 3.11 or newer |
+| Check files | Windows with Python 3.13, or Linux with Python 3.11 or newer |
 | Build a package | Also VitaSDK, in WSL on Windows |
 | Test in the emulator | Windows, and Vita3K |
 
-You can start with inspection and add the rest later.
+You can start by checking files and add the rest later.
 
 **These steps have not been tried on a clean Windows PC yet.** If one doesn't work for you, please report it.
 
@@ -60,16 +66,19 @@ python3 -m venv .venv
 .venv/bin/python vitaforge/forge.py
 ```
 
-Builds run directly on Linux, with the same tools as step 2 above. macOS should be able to inspect files in the same way, but it has not been tested.
+Builds run directly on Linux, with the same tools as step 2 above. macOS should be able to check files in the same way, but it has not been tested.
 
 ## Your first project
 
-1. Choose **New project** and pick where to keep it. VitaForge creates a folder there. To go back to a project later, choose **Open folder**.
-2. In **Overview**, attach a game's source folder, a Windows executable or a VPK package.
-3. Choose **Inspect**. It reads the files without running them, for up to two minutes. **Cancel inspection** stops it, and nothing is saved.
-4. Read the result in **Inspections**. **History** keeps the earlier ones. You can export a report as JSON, Markdown or text.
-5. With a source folder attached, choose **Build package** to try a Vita build.
+1. Choose **New project** and pick where to keep it. VitaForge creates a folder there. To go back to a project later, choose it in the list or use **Open project**.
+2. In **Tools**, under **Files**, choose a game's source folder, a Windows program (`.exe` or `.dll`) or a Vita package (`.vpk`).
+3. Choose **Check files**. It reads the files without running them, for up to two minutes. With more than one file, a menu asks which to check. **Cancel check**, at the bottom, stops it, and nothing is saved.
+4. **Results** opens with the result. Earlier ones are listed beside it. **Save report** saves a copy as text, Markdown or JSON.
+5. With a source folder added, choose **Build package** to try a Vita build.
 6. If that works, choose **Test in emulator** to run it in Vita3K.
+7. If a build or test fails, its result says what went wrong. **Copy for AI** writes a question you can paste into any AI you use.
+
+The four tools at the top are always shown. One that you can't use yet says what it needs, and the suggested next step is highlighted.
 
 > **Steps 5 and 6 run code on your PC.** VitaForge asks first. Only build source and test packages that you made or trust, and back up any Vita3K saves you care about.
 
@@ -108,6 +117,15 @@ With a VPK attached, **Test in emulator** installs and starts it in Vita3K, foll
 - The test window says when the package's title ID is already installed. A game with a fixed save path in its own code can still reach real saves.
 - The result is **Stayed up**, **Stopped** or **Did not start**, with screenshots, `vita3k.log`, the emulator version and the package hash. "Stayed up" does not mean the game looks, sounds or plays correctly, and says nothing about a physical Vita.
 
+## Copy for AI
+
+When a build or an emulator test fails, its report in **Results** has a **Copy for AI** button. Until a later build or test works, the same button is under **Get help** in **Tools**. It opens a window with a question ready to paste into any AI you use: what failed, the error, a few details of the game and the tools, a short part of the log, and what to check first. VitaForge has no connection to any AI and sends nothing.
+
+- The window shows everything that will be copied, and you can edit it. **Copy text** copies exactly what the window shows.
+- VitaForge takes out what it recognises as private: your user name and PC name, full folder paths, email addresses, and passwords or keys written as `password=...`. It can miss some, such as a name the game prints, so read the text first.
+- The log part is at most 40 lines, which can quote single lines of the game's code or messages. No file of the game is opened or included.
+- Text from the game and its tools is put between two marker lines, and the question tells the AI to treat it as information and not follow instructions in it. That lowers the risk but cannot rule it out, so check a suggestion before you use it.
+
 ## Where your files are kept
 
 Each project stores local state under `.vitaforge/`:
@@ -121,7 +139,11 @@ Each project stores local state under `.vitaforge/`:
 
 Inspection capabilities are labelled **supported**, **experimental**, **unsupported** or **unknown**. Compatibility findings are separated from blockers, and package validation is not presented as emulator or hardware evidence. If a project folder contains a `vita.toml`, VPK inspection cross-checks it read-only.
 
-If VitaForge exits after publishing a snapshot folder and before registering it in the project, open **Inspections → Recover snapshot** and select the finalized folder inside `.vitaforge/reports/`. Recovery requires all three report files. Incomplete folders and already registered snapshots are preserved.
+If VitaForge exits after publishing a snapshot folder and before registering it in the project, open **Results → Recover a result** and select the finalized folder inside `.vitaforge/reports/`. Recovery requires all three report files. Incomplete folders and already registered snapshots are preserved.
+
+The same project can be open in two windows. They take turns to save, so neither drops the other's reports. If one changes an attachment, the other says so before its next run, reloads the project and starts nothing until you try again. A run that was already going is not saved.
+
+If VitaForge is closed by force during a job, its worker stops by itself. An emulator test first finishes an install, then closes Vita3K. If VitaForge cannot tell whether that install has ended, it leaves Vita3K open for you to close. Any temporary job folder left in `%TEMP%` is removed the next time VitaForge starts; one made by an older version is removed once it is a day old.
 
 ## Text commands
 

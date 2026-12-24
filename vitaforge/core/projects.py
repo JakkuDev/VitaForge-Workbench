@@ -8,11 +8,13 @@ import re
 import sys
 import tempfile
 import uuid
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .limits import DEFAULT_LIMITS, Limits
+from .locks import saving, when_free
 
 SCHEMA = 1
 STATE_DIR_NAME = ".vitaforge"
@@ -37,19 +39,49 @@ class ProjectError(ValueError):
     """A project could not be created, opened or updated safely."""
 
 
+class ProjectChanged(ProjectError):
+    """Another window changed the project, so what this one holds has to be read again."""
+
+
+def describe_error(exc: BaseException) -> str:
+    """An error in words. Only one nobody foresaw keeps its code name, which a bug report needs."""
+    if str(exc) and (isinstance(exc, ProjectError) or isinstance(exc, SystemExit) and isinstance(exc.code, str)):
+        return str(exc)
+    if isinstance(exc, OSError) and exc.strerror:
+        return f"{exc.strerror}: {exc.filename}" if exc.filename else exc.strerror
+    return f"Something unexpected went wrong ({type(exc).__name__}: {exc})."
+
+
+@contextmanager
+def _saving():
+    try:
+        with saving():
+            yield
+    except TimeoutError as exc:
+        raise ProjectError(str(exc)) from exc
+
+
+def can_reach(path: Path) -> bool:
+    """Whether something is there. A drive or share that answers with an error counts as not there."""
+    try:
+        return path.exists()
+    except OSError:
+        return False
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _read_limited_text(path: Path, max_bytes: int, what: str) -> str:
     try:
-        size = path.stat().st_size
+        size = when_free(path.stat).st_size
     except OSError as exc:
         raise ProjectError(f"Could not read {what}: {exc}") from exc
     if size > max_bytes:
         raise ProjectError(f"{what} is too large to inspect safely ({size} bytes).")
     try:
-        with path.open("rb") as handle:
+        with when_free(lambda: path.open("rb")) as handle:
             raw = handle.read(max_bytes + 1)
         if len(raw) > max_bytes:
             raise ProjectError(f"{what} is too large to inspect safely.")
@@ -68,7 +100,7 @@ def atomic_write_text(path: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        when_free(lambda: os.replace(tmp, path))
     except BaseException:
         try:
             tmp.unlink()
@@ -214,18 +246,28 @@ class ProjectStore:
         if not root.is_dir():
             raise ProjectError("That folder does not exist.")
         manifest_path = root / STATE_DIR_NAME / MANIFEST_NAME
-        if not manifest_path.is_file():
+        try:
+            # Read at once: is_file() can say no while another window is replacing the file.
+            text = _read_limited_text(manifest_path, self.limits.max_manifest_bytes, "project manifest")
+        except ProjectError as exc:
+            if not isinstance(exc.__cause__, (FileNotFoundError, NotADirectoryError)):
+                raise
             raise ProjectError(
                 "That folder is not a VitaForge project. Open the folder that contains .vitaforge/project.json, "
                 "or create a new project."
-            )
-        text = _read_limited_text(manifest_path, self.limits.max_manifest_bytes, "project manifest")
+            ) from exc
         try:
             meta = json.loads(text)
         except json.JSONDecodeError as exc:
             raise ProjectError(f"Project manifest is not valid JSON: {exc}") from exc
         _validate_manifest(meta)
         return Project(root, meta)
+
+    @staticmethod
+    def saving():
+        """Hold this from reading a project file until it is written back, so that another window's change in
+        between is not lost. It cannot be nested."""
+        return _saving()
 
     def save(self, project: Project, touch: bool = True) -> None:
         candidate = deepcopy(project.meta)
@@ -249,11 +291,12 @@ class ProjectStore:
             raise ProjectError(f"The {ARTIFACT_LABELS[kind].lower()} attachment must be a file.")
         attachment = {"path": str(target), "attached_at": utc_now()}
         # Start from what is on disk: another window may have added inspections since this one opened it.
-        candidate = self.open(project.root)
-        if candidate.id != project.id:
-            raise ProjectError("This project was replaced.")
-        candidate.meta.setdefault("artifacts", {})[kind] = attachment
-        self.save(candidate)
+        with self.saving():
+            candidate = self.open(project.root)
+            if candidate.id != project.id:
+                raise ProjectChanged("Another project is now in this folder.")
+            candidate.meta.setdefault("artifacts", {})[kind] = attachment
+            self.save(candidate)
         project.meta = candidate.meta
         return attachment
 
@@ -262,6 +305,7 @@ class ProjectStore:
         return Path(attachment["path"]) if attachment else None
 
     def add_report(self, project: Project, entry: dict) -> None:
+        """Add to the history of a project that was just read from disk, inside the same saving() block."""
         candidate = Project(project.root, deepcopy(project.meta))
         candidate.meta.setdefault("reports", []).append(entry)
         self.save(candidate)
@@ -353,7 +397,10 @@ def default_config_dir() -> Path:
 
 
 class Workspace:
-    """Desktop-only recent-project list. Project data stays inside each project folder."""
+    """Desktop-only recent-project list. Project data stays inside each project folder.
+
+    A project keeps its place when it is opened again; new ones go on top, and `opened_at` says which was last.
+    """
 
     def __init__(self, config_dir: str | Path | None = None, limits: Limits | None = None):
         self.limits = limits or DEFAULT_LIMITS
@@ -363,15 +410,18 @@ class Workspace:
     def _key(self, path: str | Path) -> str:
         return os.path.normcase(os.path.normpath(str(Path(path).expanduser().resolve())))
 
-    def _load(self) -> dict:
-        if not self.path.exists():
-            return {"schema": SCHEMA, "recent": []}
+    def _load(self, must_read: bool = False) -> dict:
+        """The saved list, or an empty one. With `must_read`, a list that is there but cannot be read is an error."""
         try:
-            size = self.path.stat().st_size
+            size = when_free(self.path.stat).st_size
             if size > self.limits.max_workspace_bytes:
                 raise ProjectError("Recent-project state is too large.")
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError, ProjectError):
+            data = json.loads(when_free(lambda: self.path.read_text(encoding="utf-8")))
+        except FileNotFoundError:
+            return {"schema": SCHEMA, "recent": []}
+        except (OSError, UnicodeError, json.JSONDecodeError, ProjectError) as exc:
+            if must_read and isinstance(exc, OSError):
+                raise
             return {"schema": SCHEMA, "recent": []}
         if not isinstance(data, dict) or data.get("schema") != SCHEMA or not isinstance(data.get("recent"), list):
             return {"schema": SCHEMA, "recent": []}
@@ -390,15 +440,23 @@ class Workspace:
         _atomic_write_json(self.path, data)
 
     def remember(self, project: Project) -> None:
-        data = self._load()
+        with saving():  # another window may be adding to the same list
+            self._remember(project)
+
+    def _remember(self, project: Project) -> None:
+        data = self._load(must_read=True)  # saving over a list that could not be read would empty it
         key = self._key(project.root)
-        recent = [item for item in data["recent"] if self._key(item["path"]) != key]
-        recent.insert(0, {
-            "path": str(project.root),
-            "name": project.name,
-            "opened_at": utc_now(),
-        })
-        data["recent"] = recent[:MAX_RECENT]
+        # Finer than utc_now(): two projects can be opened within a second.
+        opened = {"path": str(project.root), "name": project.name,
+                  "opened_at": datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")}
+        recent = data["recent"]
+        place = next((n for n, item in enumerate(recent) if self._key(item["path"]) == key), None)
+        if place is None:
+            if len(recent) == MAX_RECENT:
+                recent.remove(min(reversed(recent), key=lambda item: item["opened_at"]))
+            recent.insert(0, opened)
+        else:
+            recent[place] = opened
         self._save(data)
 
     def entries(self) -> list[dict]:
@@ -407,7 +465,7 @@ class Workspace:
             folder = Path(item["path"])
             out.append({
                 **deepcopy(item),
-                "exists": (folder / STATE_DIR_NAME / MANIFEST_NAME).is_file(),
+                "exists": can_reach(folder / STATE_DIR_NAME / MANIFEST_NAME),
             })
         return out
 

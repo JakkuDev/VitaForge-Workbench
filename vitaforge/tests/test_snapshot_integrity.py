@@ -93,7 +93,7 @@ class SnapshotIntegrityTests(unittest.TestCase):
         result = self.service.inspect(self.project, "source")
         replacement = make_source(self.root / "new-source")
         self.store.attach(self.store.open(self.project.root), "source", replacement)
-        with self.assertRaisesRegex(ProjectError, "attachment changed"):
+        with self.assertRaisesRegex(ProjectError, "attachment .* was changed"):
             self.service.save_snapshot(self.project, result)
         self.assert_no_snapshots()
 

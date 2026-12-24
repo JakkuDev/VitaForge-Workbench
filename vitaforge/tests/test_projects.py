@@ -99,14 +99,26 @@ class ProjectStoreTests(unittest.TestCase):
         workspace.remember(second)
         workspace.remember(first)
         entries = workspace.entries()
-        self.assertEqual([item["name"] for item in entries], ["First", "Second"])
+        # Opening one again does not move it: the newest addition stays on top.
+        self.assertEqual([item["name"] for item in entries], ["Second", "First"])
+        self.assertEqual(max(entries, key=lambda item: item["opened_at"])["name"], "First")
         self.assertTrue(all(item["exists"] for item in entries))
         # New Workspace instance reads the persisted list.
-        self.assertEqual([item["name"] for item in Workspace(config).entries()], ["First", "Second"])
+        self.assertEqual([item["name"] for item in Workspace(config).entries()], ["Second", "First"])
         # Missing projects remain visible but marked unavailable.
         first.manifest_path.unlink()
         entries = Workspace(config).entries()
-        self.assertFalse(entries[0]["exists"])
+        self.assertFalse(entries[1]["exists"])
+
+    def test_a_full_list_drops_the_project_opened_longest_ago(self):
+        workspace = Workspace(self.root / "config")
+        projects = [self.store.create(self.root / f"p{number}", f"P{number}") for number in range(9)]
+        for project in projects[:8]:
+            workspace.remember(project)
+        workspace.remember(projects[0])
+        workspace.remember(projects[8])
+        self.assertEqual([item["name"] for item in workspace.entries()],
+                         ["P8", "P7", "P6", "P5", "P4", "P3", "P2", "P0"])
 
 
 if __name__ == "__main__":

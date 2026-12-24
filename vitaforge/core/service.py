@@ -12,8 +12,9 @@ from .emulator import VERDICTS as TEST_VERDICTS
 from .packaging import VERDICTS as BUILD_VERDICTS
 from .inspections import KIND_LABELS, run_inspection
 from .limits import DEFAULT_LIMITS, Limits
+from .locks import when_free
 from .projects import (
-    REPORT_ID_RX, Project, ProjectError, ProjectStore, _read_limited_text, atomic_write_text, utc_now,
+    ARTIFACT_LABELS, REPORT_ID_RX, Project, ProjectChanged, ProjectError, ProjectStore, _read_limited_text, atomic_write_text, utc_now,
 )
 from .reports import render_markdown, render_text
 
@@ -89,7 +90,8 @@ class InspectionService:
     @staticmethod
     def _outcome_label(result: dict) -> dict:
         data = result.get("data")
-        if not isinstance(data, dict):
+        if not isinstance(data, dict) or not all(
+                isinstance(value, str) for value in (data.get("type"), data.get("verdict"), result.get("title"))):
             return {}
         verdicts = {"emulator-test": TEST_VERDICTS, "package-build": BUILD_VERDICTS}.get(data.get("type"), {})
         label = verdicts.get(data.get("verdict"))
@@ -126,12 +128,9 @@ class InspectionService:
         report_id = entry["id"]
         if not REPORT_ID_RX.fullmatch(report_id):
             raise ProjectError("Invalid inspection id.")
-        fresh = self.store.open(project.root)
-        kind = entry["kind"]
-        if (fresh.id != project.id or fresh.artifacts.get(kind) != project.artifacts.get(kind)
-                or self.store.get_artifact(fresh, kind) != Path(entry["artifact_path"])):
-            raise ProjectError("The project or attachment changed during inspection.")
-        report_dir = fresh.reports_dir / report_id
+        kind, inspected = entry["kind"], Path(entry["artifact_path"])
+        with self.store.saving():  # an early look, before anything is written
+            self._check_unchanged(project, self.store.open(project.root), kind, inspected)
         try:
             payloads = {
                 "result.json": json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + "\n",
@@ -141,46 +140,61 @@ class InspectionService:
             if any(len(text.encode("utf-8")) > min(self.limits.max_report_bytes, self.store.limits.max_report_bytes) for text in payloads.values()):
                 raise ProjectError("Inspection report exceeds the local report size limit.")
             project.reports_dir.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(prefix=".pending-", dir=project.reports_dir) as temporary:
+            with tempfile.TemporaryDirectory(
+                    prefix=".pending-", dir=project.reports_dir, ignore_cleanup_errors=True) as temporary:
                 staged = Path(temporary) / report_id
                 staged.mkdir()
                 for name, text in payloads.items():
                     atomic_write_text(staged / name, text)
                 for name, content in files.items():
                     (staged / name).write_bytes(content)
-                if report_dir.exists():
-                    raise ProjectError("Inspection report id collision.")
-                staged.rename(report_dir)
-                try:
-                    self.store.add_report(fresh, entry)
-                except BaseException:
-                    # Return only this newly created snapshot to the owned temporary directory.
-                    report_dir.rename(staged)
-                    raise
+                with self.store.saving():
+                    fresh = self.store.open(project.root)
+                    self._check_unchanged(project, fresh, kind, inspected)
+                    report_dir = fresh.reports_dir / report_id
+                    if report_dir.exists():
+                        raise ProjectError("Inspection report id collision.")
+                    when_free(lambda: staged.rename(report_dir))
+                    try:
+                        self.store.add_report(fresh, entry)
+                    except BaseException:
+                        # Return only this newly created snapshot to the owned temporary directory.
+                        when_free(lambda: report_dir.rename(staged))
+                        raise
         except OSError as exc:
             raise ProjectError(f"Could not save the inspection snapshot: {exc}") from exc
         project.meta = fresh.meta
 
-    def recover_snapshot(self, project: Project, folder: Path) -> dict:
-        fresh = self.store.open(project.root)
+    def _check_unchanged(self, project: Project, fresh: Project, kind: str, inspected: Path) -> None:
         if fresh.id != project.id:
-            raise ProjectError("This project was replaced.")
-        base = fresh.reports_dir.resolve()
-        if (fresh.reports_dir.is_symlink() or folder.is_symlink()
-                or folder.resolve().parent != base or not REPORT_ID_RX.fullmatch(folder.name)):
-            raise ProjectError("Select a finalized snapshot directly inside this project's reports folder.")
-        if any(entry["id"] == folder.name for entry in fresh.reports):
-            raise ProjectError("This snapshot is already in project history.")
-        for name in ("result.json", "report.md", "report.txt"):
-            path = folder / name
-            if path.is_symlink() or not path.is_file():
-                raise ProjectError("The snapshot is incomplete.")
-            if name != "result.json":
-                text = _read_limited_text(path, self.store.limits.max_report_bytes, "snapshot file")
-                if not text.strip():
+            raise ProjectChanged("Another project is now in this folder, so this result was not saved.")
+        if (fresh.artifacts.get(kind) != project.artifacts.get(kind)
+                or self.store.get_artifact(fresh, kind) != inspected):
+            raise ProjectChanged(
+                f"The attachment \"{ARTIFACT_LABELS[kind]}\" was changed while this was running, probably in another "
+                "VitaForge window, so this result was not saved.")
+
+    def recover_snapshot(self, project: Project, folder: Path) -> dict:
+        with self.store.saving():
+            fresh = self.store.open(project.root)
+            if fresh.id != project.id:
+                raise ProjectChanged("Another project is now in this folder.")
+            base = fresh.reports_dir.resolve()
+            if (fresh.reports_dir.is_symlink() or folder.is_symlink()
+                    or folder.resolve().parent != base or not REPORT_ID_RX.fullmatch(folder.name)):
+                raise ProjectError("Select a finalized snapshot directly inside this project's reports folder.")
+            if any(entry["id"] == folder.name for entry in fresh.reports):
+                raise ProjectError("This snapshot is already in project history.")
+            for name in ("result.json", "report.md", "report.txt"):
+                path = folder / name
+                if path.is_symlink() or not path.is_file():
                     raise ProjectError("The snapshot is incomplete.")
-        result = self.store.read_snapshot(folder / "result.json", folder.name)
-        entry = self._entry(result)
-        self.store.add_report(fresh, entry)
-        project.meta = fresh.meta
+                if name != "result.json":
+                    text = _read_limited_text(path, self.store.limits.max_report_bytes, "snapshot file")
+                    if not text.strip():
+                        raise ProjectError("The snapshot is incomplete.")
+            result = self.store.read_snapshot(folder / "result.json", folder.name)
+            entry = self._entry(result)
+            self.store.add_report(fresh, entry)
+            project.meta = fresh.meta
         return result

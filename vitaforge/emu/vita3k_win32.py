@@ -188,6 +188,7 @@ def _last_extracting(log: str) -> re.Match | None:
 def already_running() -> bool:
     listing = subprocess.run(
         ["tasklist", "/FI", "IMAGENAME eq Vita3K.exe", "/NH", "/FO", "CSV"], capture_output=True,
+        stdin=subprocess.DEVNULL,  # a program started with the worker's own input would wait on the app
         text=True, errors="replace", timeout=30, creationflags=subprocess.CREATE_NO_WINDOW,
     )
     return '"vita3k.exe"' in listing.stdout.lower()

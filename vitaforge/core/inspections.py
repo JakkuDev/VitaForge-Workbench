@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 
 from .limits import DEFAULT_LIMITS, Limits, human_bytes
-from .projects import Project, load_toml_config
+from .projects import Project, describe_error, load_toml_config
 
 # The vendored ps-vita-porter subset and the optional pefile target live beside the app.
 _VITA_HOME = Path(__file__).resolve().parent.parent
@@ -501,4 +501,4 @@ def run_inspection(
         return _error_result(kind, target, str(exc))
     except (Exception, SystemExit) as exc:
         # A parser failure must still leave a usable report rather than crashing the workbench.
-        return _error_result(kind, target, f"Unexpected inspection failure: {type(exc).__name__}: {exc}")
+        return _error_result(kind, target, f"The inspection could not be finished. {describe_error(exc)}")

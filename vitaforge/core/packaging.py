@@ -19,11 +19,11 @@ def _hint(errors: list[dict]) -> str | None:
     return None
 
 
-def _describe(error: dict) -> str:
-    place = error.get("file") or ""
+def describe_error(error: dict) -> str:
+    place, message = error.get("file") or "", error.get("message", "")
     if error.get("line"):
         place = f"{place}:{error['line']}"
-    return f"{place}: {error['message']}" if place else error["message"]
+    return f"{place}: {message}" if place else message
 
 
 def build_result(artifact: dict, outcome: dict, package_path: str | None) -> dict:
@@ -64,7 +64,7 @@ def build_result(artifact: dict, outcome: dict, package_path: str | None) -> dic
         finding("pass", "Package built", f"VitaSDK produced {package_path}. Test it before relying on it.")
     else:
         for error in errors[:5] or [{"message": f"The build failed during {outcome['stage']}. Read vita-build.log."}]:
-            finding("blocker", "Build error", _describe(error))
+            finding("blocker", "Build error", describe_error(error))
         hint = _hint(errors)
         if hint:
             finding("info", "Likely cause", hint)
@@ -88,7 +88,7 @@ def build_result(artifact: dict, outcome: dict, package_path: str | None) -> dic
     if verdict == "built":
         details += ["", f"Package:       {package_path}", f"VPK SHA-256:   {package.get('sha256', '')}"]
     if errors:
-        details += ["", "Errors:", *[f"  {_describe(error)}" for error in errors[:30]]]
+        details += ["", "Errors:", *[f"  {describe_error(error)}" for error in errors[:30]]]
     now = datetime.now(timezone.utc)
     return {
         "schema": 1,

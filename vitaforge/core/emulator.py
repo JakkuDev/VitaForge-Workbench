@@ -7,11 +7,14 @@ window handling and process start are in vitaforge/emu.
 from __future__ import annotations
 
 import hashlib
+import lzma
 import re
+import struct
 import sys
 import time
 import uuid
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -74,7 +77,7 @@ FIXED_PATHS = "A game with a fixed save path in its own code can still reach rea
 
 VERDICTS = {"stayed-up": "Stayed up", "stopped": "Stopped", "not-started": "Did not start"}
 # Vita3K halts the game on either of these.
-_CRASH = re.compile(r"ending the app|Invalid [^\n]* at 0x[0-9a-fA-F]+ by thread \d+")
+CRASH_LINE = re.compile(r"ending the app|Invalid [^\n]* at 0x[0-9a-fA-F]+ by thread \d+")
 _UNIMPLEMENTED = re.compile(r"Unimplemented instruction")
 # A fragment runs until the next timestamped log line, and may contain line breaks of its own.
 _TTY = re.compile(r"\*\*\* TTY: (.*?)(?=\n\[\d\d:\d\d:\d\d\.\d{3}\] \||\Z)", re.S)
@@ -177,11 +180,18 @@ def package_identity(path: Path) -> dict:
                 if archive.getinfo(name).file_size > limit:
                     raise ProjectError(f"{name} is too large to test.")
                 members[name] = archive.read(name)
-        values = sfo.parse(members["sce_sys/param.sfo"])
+    except ProjectError:
+        raise
     except KeyError as exc:
         raise ProjectError("The VPK has no sce_sys/param.sfo and eboot.bin. Inspect it first.") from exc
-    except (OSError, zipfile.BadZipFile, ValueError, RuntimeError, NotImplementedError) as exc:
+    except (OSError, zipfile.BadZipFile, ValueError, RuntimeError, NotImplementedError, EOFError, zlib.error,
+            lzma.LZMAError) as exc:
         raise ProjectError(f"Could not read the VPK: {exc}") from exc
+    try:
+        values = sfo.parse(members["sce_sys/param.sfo"])
+    except (ValueError, struct.error) as exc:
+        raise ProjectError("This VPK is damaged: its param.sfo file, which names the game, is cut short or not "
+                           "valid. Build the package again, or get a fresh copy of it.") from exc
     title_id = str(values.get("TITLE_ID", ""))
     if not re.fullmatch(r"[A-Z]{4}\d{5}", title_id):
         raise ProjectError("The VPK has no valid title ID.")
@@ -342,7 +352,7 @@ def run_steps(session, steps: list[tuple], save_shot, progress=lambda text: None
 def build_result(artifact: dict, package: dict, steps: list[tuple], seen: dict, log: str,
                  environment: dict) -> dict:
     """Turn observations into a snapshot in the same shape as an inspection result."""
-    crash_lines = [line.strip()[:240] for line in log.splitlines() if _CRASH.search(line)]
+    crash_lines = [line.strip()[:240] for line in log.splitlines() if CRASH_LINE.search(line)]
     findings, blockers = [], []
 
     def finding(severity, category, message):

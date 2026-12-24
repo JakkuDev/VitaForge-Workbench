@@ -25,6 +25,8 @@
 
 - **P1-06 — Image converter.** `textures/` runs on the PC and is separate from inspection and builds. Decoding and resizing is Pillow, compression is Intel's compressor through `ispc_texcomp` (MIT); both are optional and loaded only by `forge.py images`. On sampled game art ispc_texcomp scored about 3 to 4 dB better than Pillow's own DXT encoder and about 2 to 2.5 dB better than etcpak. Sheets are powers of two because vitaGL (`0346b5f`) rounds compressed textures up to that, at most 4096 pixels. Recipes hold only facts about a game's file names and drawing, never its code or art.
 
+- **P1-07 — Copy for AI.** `core/ask_ai.py` writes the prompt from chosen result fields and at most 40 log lines, never from `details_text` or the game's files. Only fixed text is outside the marker lines. The app makes no network request; connecting an AI would be a separate decision.
+
 ## Known limitations
 
 - The Tkinter interface has not been exercised under an automated GUI harness in the headless development environment; backend and compatibility behavior are covered by the offline suite. A manual desktop smoke test is still required on the Windows/Tk target.
