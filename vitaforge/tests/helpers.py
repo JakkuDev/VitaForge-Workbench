@@ -1,7 +1,9 @@
 """Synthetic PE, source and VPK fixtures created in temporary test folders."""
 from __future__ import annotations
 
+import os
 import struct
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -171,3 +173,12 @@ def make_unsafe_vpk(path: str | Path) -> Path:
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("sce_sys/../invalid", b"")
     return path
+
+
+def icacls(*arguments):
+    return subprocess.run(["icacls", *map(str, arguments)], check=True, capture_output=True).stdout
+
+
+def permissions(path):
+    """What icacls says about a file or folder, without its path."""
+    return icacls(path).replace(os.fsencode(str(path)), b"").split()

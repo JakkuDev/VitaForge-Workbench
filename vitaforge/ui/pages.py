@@ -10,11 +10,13 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import __version__
+from ..core.ai_changes import AiChanges
 from ..core import ask_ai, emulator, packaging
 from ..core.projects import ARTIFACT_KINDS, ProjectError, can_reach
 from ..core.reports import LEVEL_LABELS, SEVERITY_LABELS
 from ..core.service import InspectionService
 from . import theme as T
+from .ask_ai import _store_problem
 from .scene import THUMB, Scene, Thumb
 
 SIDE, FOOT, EDGE = 244, 48, 32  # the sidebar's width, the status bar's height and the space around a page
@@ -121,7 +123,23 @@ class Pages:
         self._report_entries = list(reversed(reports))
         self._failed = self._failed_report()
         self._latest = self._load(reports[-1]["id"]) if reports else None
-        return self._recent, self._usable_files, self._failed, self._latest
+        self._answered = self.chat.now.answers.answered() if self.project else set()
+        self._ai_changed = self._changes_in_words()
+        self._ai_problem = ""
+        try:
+            self._ai = self.accounts.in_use()
+        except OSError as exc:
+            self._ai, self._ai_problem = None, _store_problem(exc)
+        return self._recent, self._usable_files, self._failed, self._latest, self._answered, self._ai, self._ai_problem, self._ai_changed
+
+    def _changes_in_words(self) -> str:
+        """What an AI has changed in the source folder's copy, or nothing."""
+        if not self.project or "source" not in self.project.artifacts:
+            return ""
+        try:
+            return AiChanges(self.project.root, Path(self.project.artifacts["source"]["path"])).in_words()
+        except ProjectError:
+            return "something, but the record of it cannot be read"  # the button says what to do
 
     def _load(self, report: str) -> dict | str:
         """A saved result, or why it could not be read."""
@@ -168,6 +186,9 @@ class Pages:
         if not self._report_shown_on_page:
             scene.itemconfigure(self._report_item, state="hidden")
             scene.after_last = None
+        chat = bool(self.project and self.current_tab == "chat")
+        if not chat:
+            self.chat.hide()
         self._draw_sidebar(height - FOOT)
         if not self.project:
             self._draw_start(width, height - FOOT)
@@ -176,6 +197,8 @@ class Pages:
             with scene.group(order=2):
                 if results:
                     self._draw_results(top + 18, width, height - FOOT)
+                elif chat:
+                    self.chat.draw(top + 18, width, height - FOOT, SIDE + EDGE, width - EDGE)
                 else:
                     self._draw_tools(top, width, height - FOOT)
         self._draw_status(width, height)
@@ -211,7 +234,7 @@ class Pages:
         buttons = 22 + scene.line(T.FONT_BRAND) + 16
         heading = buttons + 2 * tall + 8 + 22
         top = heading + scene.line(T.FONT_SMALL) + 6
-        foot = bottom - scene.line(T.FONT_SMALL) - 28
+        foot = bottom - scene.line(T.FONT_SMALL) - 28 - tall - 4
         with scene.group(order=1):
             scene.rect((0, 0, SIDE, bottom), T.SIDEBAR)
             with scene.scrolling("projects", (0, top, SIDE - 4, foot), T.SIDEBAR) as area:
@@ -229,7 +252,9 @@ class Pages:
             self._button("open", 16, buttons + tall + 8, "Open project", self._open_project_dialog, icon="folder-light",
                          width=SIDE - 32, back=T.SIDEBAR)
             scene.text(22, heading, "Your projects", T.FONT_SMALL, T.MUTED)
-            scene.text(22, foot + 14, __version__.replace("-", " "), T.FONT_SMALL, T.MUTED)
+            self._button("ai", 16, foot + 10, f"AI: {self._ai.name}" if self._ai else "Connect your own AI",
+                         self._open_ai_settings, width=SIDE - 32, back=T.SIDEBAR)
+            scene.text(22, foot + 10 + tall + 10, __version__.replace("-", " "), T.FONT_SMALL, T.MUTED)
 
     def _draw_projects(self, y: float) -> float:
         scene, left, right = self.scene, 12, SIDE - 20
@@ -245,7 +270,7 @@ class Pages:
             below = scene.text(left + 11, y + 8, name, T.FONT_BUTTON, T.TEXT if item["exists"] else T.MUTED, room)
             scene.text(left + 11, below, path, T.FONT_SMALL, T.MUTED, room)
             scene.region(f"project:{item['path']}", name, (left, y, right, end),
-                         lambda path=item["path"]: self._open_project_path(Path(path)))
+                         lambda item=item: self._open_listed(item))
             y = end + 4
         return y
 
@@ -253,14 +278,16 @@ class Pages:
         """The project's name and the tabs. Returns where the page below starts."""
         scene, x = self.scene, SIDE + EDGE
         with scene.group("cover", order=1):
-            room = width - x - EDGE
+            remove = width - EDGE - scene.button_width("Remove project")
+            room = remove - x - 16
             y = 22 + scene.height_of(self.project.name, T.FONT_TITLE, room) + 14
             bottom = y + scene.line(T.FONT_BOLD) + 12
             scene.rect((SIDE, 0, width, bottom), T.BG)
             scene.text(x, 22, self.project.name, T.FONT_TITLE, width=room)
             scene.rect((x, bottom - 1, width - EDGE, bottom), T.BORDER)
+            self._button("remove", remove, 20, "Remove project", self._remove_project, kind="ghost")
             results = f"Results ({len(self._report_entries)})" if self._report_entries else "Results"
-            for key, label in (("overview", "Tools"), ("inspections", results)):
+            for key, label in (("overview", "Tools"), ("inspections", results), ("chat", "AI chat")):
                 active = self.current_tab == key
                 long = scene.width_of(label, T.FONT_BOLD) + 8
                 scene.text(x + 4, y, label, T.FONT_BOLD, T.TEXT if active else T.MUTED)
@@ -284,7 +311,7 @@ class Pages:
                 ("check-accent", "Check", "See what might stop the game working. This only reads your files."),
                 ("package-accent", "Build", "Make a Vita package from C or C++ source code. Needs VitaSDK on this PC."),
                 ("vita-accent", "Test", "Run the package in the Vita3K emulator. Needs Windows and Vita3K."),
-                ("copy-accent", "Get help", "Copy a question about a failed build or test, to paste into any AI you use."),
+                ("chat-accent", "AI chat", "Ask an AI anything about your game or a result. Connect your own, or copy the question."),
             ):
                 scene.icon(icon, x, y + 3)
                 y = scene.text(x + 48, y, heading, T.FONT_SECTION)
@@ -303,6 +330,11 @@ class Pages:
             y = self._draw_tiles(x, top + 18, right, step)
             y = scene.text(x, y + 22, "Files", T.FONT_SECTION) + 8
             y = self._draw_files(x, y, right, step == "add")
+            if self._ai_changed:
+                see = self._button("changes", right, y + 10, "See AI changes", self._open_ai_changes, right=True)
+                scene.text(x + 18, y + 10 + (scene.button_height() - scene.line(T.FONT)) / 2, scene.shorten(
+                    f"Builds include an AI's changes to {self._ai_changed}.", T.FONT, see.home[0] - x - 30), T.FONT, T.WARNING)
+                y = see.home[3]
             y = scene.text(x, y + 22, "Latest result", T.FONT_SECTION) + 8
             y = self._draw_latest(x, y, right)
         area.finish(y + 18, scene.offsets.get("page", 0))
@@ -318,8 +350,9 @@ class Pages:
              "Build package", "Needs source", self._open_build_dialog, self._usable("source")),
             ("test", "vita-accent", "Test", "Run the package in Vita3K on this PC.",
              test, test if package else "Needs a .vpk", self._open_test_dialog, package and os.name == "nt"),
-            ("help", "copy-accent", "Get help", "Copy a question about a failed build or test for an AI.",
-             "Copy for AI", "Nothing failed", lambda: self._open_ask_ai(self._failed), bool(self._failed)),
+            ("help", "chat-accent", "AI chat", "Ask an AI about this game or its latest result.",
+             ("See the answer" if self._failed in self._answered else "Ask why it failed") if self._failed else "Open AI chat",
+             "", lambda: self._open_ask_ai(self._failed), True),
         )
         wide = (right - x - 3 * gap) / 4
         room = wide - 30
@@ -332,7 +365,9 @@ class Pages:
             scene.icon(icon, x + 15, y + 15)
             below = scene.text(x + 15, words, heading, T.FONT_SECTION) + 2
             scene.text(x + 15, below, detail, T.FONT_SMALL, T.MUTED, room)
-            self._button(name, x + 15, button, label if ready else missing, command, width=room, enabled=ready,
+            # A chat is fine while something runs.
+            scene.button(name, x + 15, button, label if ready else missing, command, width=room,
+                         enabled=ready and (name == "help" or not self.busy),
                          kind="primary" if step == name else "secondary", back=T.PANEL)
             x += wide + gap
         return end
@@ -436,6 +471,8 @@ class Pages:
             save = "Save report"
             left = button.home[0] - 8 - scene.button_width(save)
             scene.button("save", left, y, save, self._choose_export)
+            if not ask_ai.failed_run(result):
+                left = scene.button("ask", left - 8 - scene.button_width("Ask an AI"), y, "Ask an AI", self._open_ask_ai).home[0]
             headline, colour = self._headline(result)
             y = scene.text(x, y - 3, headline, T.FONT_HEADLINE, colour, left - 12 - x)
             y = max(scene.text(x, y, self._about(result), T.FONT_SMALL, T.MUTED, left - 12 - x), button.home[3]) + 12
@@ -462,9 +499,14 @@ class Pages:
             lines.append((f"{len(blockers) - 2} more below.", T.FONT_SMALL, T.MUTED, 0))
         lines += [(f"Likely cause: {finding.get('message', '')}", T.FONT_SMALL, T.MUTED, 6)
                   for finding in result.get("findings", []) if finding.get("category") == "Likely cause"][:1]
-        label = "Copy for AI"
-        words = right - 18 - scene.button_width(label, "copy-dark") - 14 - (x + 18)
-        offer = "Copies a question about this problem to paste into any AI you use. You can read and change it first."
+        answered = self.selected_report in self._answered
+        label = "See the answer" if answered else "Ask an AI"
+        fix = "Try to fix it" if self._can_fix(result) else ""
+        words = right - 18 - scene.button_width(label, "chat-dark") - 14 - (x + 18) - (scene.button_width(fix) + 8 if fix else 0)
+        offer = ("You asked an AI about this problem. Read its answer again, or reply to it." if answered else
+                 "Read what is wrong and what to change, or let it try to change a copy of the game's code." if fix and self._ai else
+                 "Opens the AI chat with a question about this problem. "
+                 + ("Nothing is sent until you press Send." if self._ai else "Connect your own AI, or copy it into any."))
         tall = 24 + scene.line(T.FONT_BOLD) + scene.height_of(offer, T.FONT_SMALL, words)
 
         def height():
@@ -480,8 +522,10 @@ class Pages:
         scene.rounded((x, y, right, y + tall), T.ACCENT_DIM, T.BG, 12)
         at = scene.text(x + 18, y + 12, "Stuck? Ask an AI", T.FONT_BOLD)
         scene.text(x + 18, at, offer, T.FONT_SMALL, width=words)
-        scene.button("ask", right - 18 - scene.button_width(label, "copy-dark"), y + (tall - scene.button_height()) / 2,
-                     label, self._open_ask_ai, kind="primary", icon="copy-dark", back=T.ACCENT_DIM)
+        ask = scene.button("ask", right - 18 - scene.button_width(label, "chat-dark"), y + (tall - scene.button_height()) / 2,
+                           label, self._open_ask_ai, kind="primary", icon="chat-dark", back=T.ACCENT_DIM)
+        if fix:
+            self._button("fix", ask.home[0] - 8, ask.home[1], fix, self._open_fix, right=True, back=T.ACCENT_DIM)
         return y + tall + 10
 
     def _draw_history(self, x: float, top: float, right: float, bottom: float) -> None:

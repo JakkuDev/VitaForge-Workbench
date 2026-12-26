@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import tomllib
 from collections import Counter, defaultdict
@@ -43,6 +44,17 @@ MAX_FILES = 40_000
 MAX_SOURCE_BYTES = 2 << 20
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "build", "build-vita", "build-sim", "out", "_deps",
              ".cache", ".idea", ".vs", ".vscode", "cmake-build-debug", "cmake-build-release", "decomp", "ghidra", "pyghidra_mcp_projects"}
+# Left out without a word: most downloaded games have one, and it holds no code of theirs to check.
+VERSION_CONTROL = {".git", ".hg", ".svn"}
+# Why each of the others is left out, in the words shown to the user.
+SKIP_REASONS = {
+    **dict.fromkeys(("__pycache__", ".cache", ".idea", ".vs", ".vscode"), "editor and cache files"),
+    **dict.fromkeys(("node_modules", "_deps", ".venv"), "downloaded packages"),
+    **dict.fromkeys(("build", "build-vita", "build-sim", "out", "cmake-build-debug", "cmake-build-release"), "build output"),
+    **dict.fromkeys(("decomp", "ghidra", "pyghidra_mcp_projects"), "decompiler work files"),
+}
+UNOPENED = "could not be opened"
+SKIPPED_LISTED = 50  # how many skipped files or folders a report names; the rest are only counted
 ASSET_DIR_NAMES = ("data", "assets", "res", "resources", "content", "media", "gfx", "game")
 C_EXT = {".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp"}
 LANG_EXT = {".cs": "C#", ".java": "Java", ".kt": "Kotlin", ".rs": "Rust", ".go": "Go", ".py": "Python", ".gd": "GDScript",
@@ -74,6 +86,24 @@ ENGINE_MARKERS = [
 # --------------------------------------------------------------------------- regexes over C/C++ source
 
 INCLUDE_RX = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.M)
+DIRECTIVE_RX = re.compile(r"^[ \t]*#[ \t]*(ifdef|ifndef|if|elif|else|endif|include)\b[ \t]*(.*)$", re.M)
+OPTION_RX = re.compile(r"\b(?:WITH|HAVE|USE|ENABLE)_\w+")
+# Not "void main": shaders kept inside the code start that way.
+MAIN_RX = re.compile(r"^[ \t]*(?:extern\s+\"C\"\s+)?(?:int|auto)\s+(?:\w+\s+)?(?:SDL_main|w?main|_tmain|w?WinMain|_tWinMain)\s*\([^;{]*\{", re.M)
+WINDOW_RX = re.compile(r"\b(SDL_CreateWindow(AndRenderer)?|SDL_SetVideoMode|glfwCreateWindow|glutCreateWindow|al_create_display|"
+                       r"set_gfx_mode|XCreateWindow|XCreateSimpleWindow|CreateWindow(Ex)?[AW]?|sf::(Render)?Window|InitWindow)\b")
+# Folders whose programs are never the game itself.
+NOT_THE_GAME = {"test", "tests", "example", "examples", "demo", "demos", "sample", "samples", "tool", "tools", "util", "utils",
+                "utilities", "script", "scripts", "benchmark", "benchmarks"}
+# What a library's status in deps.toml means, for the findings and for the list of libraries.
+PLAIN_STATUS = {
+    "platform-layer": "is not available on the Vita",
+    "replace": "is not available on the Vita",
+    "build": "has no ready-made Vita package",
+    "strip": "does not work on the Vita",
+}
+STATUS_LABELS = {"platform-layer": "needs a Vita version", "replace": "replace", "build": "build it yourself", "strip": "leave out",
+                 "header-only": "nothing to build", "separate-program": "not in the game"}
 FIND_PACKAGE_RX = re.compile(r"find_package\s*\(\s*([A-Za-z0-9_]+)", re.I)
 GL_FEATURES = {
     "immediate mode (glBegin/glEnd)": r"\bglBegin\s*\(",
@@ -233,26 +263,123 @@ class ReadBudget:
         return self.read(path, maximum).decode("utf-8", errors=errors)
 
 
-def walk(root: Path, skip_rel: set[str], max_entries: int = MAX_FILES) -> list[Path]:
+class Skipped:
+    """What a scan passed over: source files it did not read, and folders it did not enter."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.files: dict[str, tuple[str, int]] = {}
+        self.folders: dict[str, str] = {}
+
+    def _key(self, path: Path) -> str:
+        return path.relative_to(self.root).as_posix()
+
+    @staticmethod
+    def _shown(key: str) -> str:
+        return "".join(ch if ch.isprintable() else "?" for ch in key)[:200]
+
+    def file(self, path: Path, reason: str, size: int = 0) -> None:
+        self.files[self._key(path)] = (reason, size)
+
+    def folder(self, path: Path, reason: str) -> None:
+        self.folders[self._key(path)] = reason
+
+    def report(self) -> dict:
+        shown = self._shown
+        return dict(files=[dict(path=shown(p), reason=r, bytes=n) for p, (r, n) in sorted(self.files.items())[:SKIPPED_LISTED]],
+                    files_total=len(self.files),
+                    folders=[dict(path=shown(p), reason=r) for p, r in sorted(self.folders.items())[:SKIPPED_LISTED]],
+                    folders_total=len(self.folders))
+
+
+def why_not_entered(d: Path) -> str | None:
+    if d.name in SKIP_DIRS:
+        return SKIP_REASONS.get(d.name, "not part of the game's source")
+    try:
+        if is_build_tree(d):
+            return "build output"
+        if is_kit(d):
+            return "the porting kit's own code, not the game's"
+        with os.scandir(d) as entries:  # a folder can be listed and still refuse to give up what is in it
+            for entry in entries:
+                entry.stat(follow_symlinks=False)
+                break
+    except OSError:
+        return UNOPENED
+    return None
+
+
+def walk(root: Path, skip_rel: set[str], max_entries: int = MAX_FILES, skipped: Skipped | None = None) -> list[Path]:
     out = []
     entries = 0
-    for dirpath, dirnames, filenames in os.walk(root):
+
+    def unopened(error: OSError) -> None:
+        folder = Path(error.filename) if error.filename else root
+        if folder == root:
+            raise error
+        if skipped is not None:
+            skipped.folder(folder, UNOPENED)
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=unopened):
         entries += len(dirnames) + len(filenames)
         if entries > max_entries:
             raise ScanLimitError("Source inspection entry limit exceeded")
         relp = Path(dirpath).relative_to(root).as_posix()
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and (relp + "/" + d if relp != "." else d) not in skip_rel
-                       and not is_build_tree(Path(dirpath) / d) and not is_kit(Path(dirpath) / d)]
+        entered = []
+        for name in dirnames:
+            if (relp + "/" + name if relp != "." else name) in skip_rel:
+                continue
+            folder = Path(dirpath) / name
+            reason = why_not_entered(folder)
+            if skipped is not None and name not in VERSION_CONTROL and (reason or folder.is_symlink()):
+                skipped.folder(folder, reason or "a link to another folder, which is not followed")
+            if not reason:
+                entered.append(name)
+        dirnames[:] = entered
         for fn in filenames:
             out.append(Path(dirpath) / fn)
     return out
 
 
-def read(p: Path, budget: ReadBudget, max_source_bytes: int) -> str:
+def is_code(p: Path) -> bool:
+    """A file the scan reads or counts as code, as opposed to artwork and other data."""
+    ext = p.suffix.lower()
+    return ext in C_EXT or ext in SHADER_EXT or ext in LANG_EXT or p.name == "CMakeLists.txt" or ext in (".cmake", ".sln", ".vcxproj")
+
+
+def code_in_asset_folder(adir: Path, max_entries: int, skipped: Skipped) -> list[Path]:
+    """Games keep code beside their artwork, in folders called game/, data/ and so on."""
     try:
+        return [p for p in walk(adir, set(), max_entries, skipped) if is_code(p)]
+    except ScanLimitError:
+        raise ScanLimitError("Source asset entry limit exceeded") from None
+
+
+def read(p: Path, budget: ReadBudget, max_source_bytes: int, skipped: Skipped | None = None) -> str:
+    """The text of a source file. With `skipped`, a file over the limit for one file is noted and passed
+    over; without it, such a file stops the scan. A broken link or special file inside the source is noted too.
+    The limit on all reading together, and a link that leads outside the source, always stop it."""
+    try:
+        if skipped is not None:
+            if p.resolve().is_relative_to(budget.root) and not p.is_file():
+                skipped.file(p, UNOPENED)
+                return ""
+            budget.ensure_local_file(p)
+            size = p.stat().st_size
+            if size > max_source_bytes:
+                skipped.file(p, "too large", size)
+                return ""
         return budget.text(p, max_source_bytes, errors="replace")
-    except OSError:
+    except (OSError, RuntimeError) as error:  # RuntimeError: a link that leads back to itself, before Python 3.13
+        if isinstance(error, ScanLimitError):
+            raise
+        if skipped is not None:
+            skipped.file(p, UNOPENED)
         return ""
+
+
+def capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
 
 
 def strip_comments(s: str) -> str:
@@ -266,11 +393,13 @@ class Hits:
     def __init__(self):
         self.count: Counter = Counter()
         self.where: dict[str, list[str]] = defaultdict(list)
+        self.files: dict[str, set[str]] = defaultdict(set)
 
     def add(self, key: str, path: str, text: str, rx: str | re.Pattern, flags=0):
         pat = rx if isinstance(rx, re.Pattern) else re.compile(rx, flags)
         for m in pat.finditer(text):
             self.count[key] += 1
+            self.files[key].add(path)
             if len(self.where[key]) < 3:
                 self.where[key].append(f"{path}:{text.count(chr(10), 0, m.start()) + 1}")
 
@@ -338,12 +467,17 @@ def detect_project(root: Path, files: list[Path], budget: ReadBudget, max_config
     return out
 
 
-def scan_sources(root: Path, files: list[Path], budget: ReadBudget, max_source_bytes: int) -> dict:
+def scan_sources(root: Path, files: list[Path], budget: ReadBudget, max_source_bytes: int,
+                 skipped: Skipped | None = None) -> dict:
     src = [p for p in files if p.suffix.lower() in C_EXT]
     cm = [p for p in files if p.name == "CMakeLists.txt" or p.suffix == ".cmake"]
     shaders = [p for p in files if p.suffix.lower() in SHADER_EXT]
-    inc_counter: Counter = Counter()
-    fp_counter: Counter = Counter()
+    includes: dict[str, set[str]] = defaultdict(set)  # what is included, and the files that do
+    find_package: dict[str, set[str]] = defaultdict(set)
+    unconditional: set[str] = set()  # the includes that at least one file makes whatever the build's options
+    options: dict[str, str] = {}  # the build option each of the others depends on
+    programs: set[str] = set()  # files that define main()
+    windows: set[str] = set()  # files that open a window
     H = {k: Hits() for k in ("gl", "gfx", "keys", "input", "mouse", "port", "thread", "file", "path", "net", "audio", "genre", "misc")}
     res_pairs: Counter = Counter()
     res_where: dict = {}
@@ -358,12 +492,20 @@ def scan_sources(root: Path, files: list[Path], budget: ReadBudget, max_source_b
     actions_enum: list[str] = []
     for p in src:
         rp = p.relative_to(root).as_posix()
-        raw = read(p, budget, max_source_bytes)
+        raw = read(p, budget, max_source_bytes, skipped)
         if not raw:
             continue
         t = strip_comments(raw)
-        for inc in INCLUDE_RX.findall(raw):
-            inc_counter[inc] += 1
+        for inc, option in includes_in(raw):
+            includes[inc].add(rp)
+            if option:
+                options.setdefault(inc, option)
+            else:
+                unconditional.add(inc)
+        if MAIN_RX.search(t):
+            programs.add(rp)
+        if WINDOW_RX.search(t):
+            windows.add(rp)
         for k, rx in GL_FEATURES.items():
             H["gl"].add(k, rp, t, rx)
         for k, rx in OTHER_GFX.items():
@@ -418,46 +560,139 @@ def scan_sources(root: Path, files: list[Path], budget: ReadBudget, max_source_b
         if m and not actions_enum:
             actions_enum = [a.split("=")[0].strip() for a in m.group(1).split(",") if a.strip() and a.split("=")[0].strip() not in ("Count", "COUNT", "Max", "MAX", "Num", "NUM")]
     for p in shaders:
-        for m in GLSL_VERSION_RX.finditer(read(p, budget, max_source_bytes)):
+        for m in GLSL_VERSION_RX.finditer(read(p, budget, max_source_bytes, skipped)):
             glsl[m.group(1) + (" " + m.group(3) if m.group(3) else "")] += 1
     for p in cm:
-        for m in FIND_PACKAGE_RX.finditer(read(p, budget, max_source_bytes)):
-            fp_counter[m.group(1)] += 1
+        for m in FIND_PACKAGE_RX.finditer(read(p, budget, max_source_bytes, skipped)):
+            find_package[m.group(1)].add(p.relative_to(root).as_posix())
     # derive pairs from WIDTH/HEIGHT constants when there are no literal pairs
     if not res_pairs and widths and heights:
         w, h = widths.most_common(1)[0][0], heights.most_common(1)[0][0]
         if w > h:
             res_pairs[(w, h)] += 1
             res_where[(w, h)] = "WIDTH/HEIGHT constants"
-    return dict(includes=inc_counter, find_package=fp_counter, hits=H, res_pairs=res_pairs, res_where=res_where, glsl=glsl,
+    options = {inc: option for inc, option in options.items() if inc not in unconditional}
+    tools = separate_programs([p.relative_to(root).as_posix() for p in src], includes, programs, windows)
+    return dict(includes=includes, find_package=find_package, options=options, tools=tools, hits=H, res_pairs=res_pairs, res_where=res_where, glsl=glsl,
                 gl_major=gl_major, nearest=nearest, linear=linear, text_input=text_input, quit=quit_h, keys=key_by_api,
                 actions_enum=actions_enum, strings_paths=strings_paths, strings_saves=strings_saves, shader_files=len(shaders),
                 source_files=len(src))
 
 
-def match_deps(includes: Counter, find_package: Counter) -> list[dict]:
+def includes_in(text: str) -> list[tuple[str, str | None]]:
+    """Each header a file includes, with the build option (WITH_NETWORK, HAVE_PNG...) it depends on, if any."""
+    out: list[tuple[str, str | None]] = []
+    stack: list[str | None] = []
+    for m in DIRECTIVE_RX.finditer(text):
+        word, rest = m.group(1), m.group(2)
+        if word in ("if", "ifdef"):
+            option = OPTION_RX.search(rest)
+            negated = "!" in rest or "||" in rest
+            stack.append(option.group(0) if option and not negated else None)
+        elif word == "ifndef":
+            stack.append(None)
+        elif word in ("else", "elif"):
+            if stack:
+                stack[-1] = None
+        elif word == "endif":
+            if stack:
+                stack.pop()
+        else:
+            name = re.match(r'[<"]([^>"]+)[>"]', rest)
+            if name:
+                out.append((name.group(1), next((option for option in reversed(stack) if option), None)))
+    return out
+
+
+def separate_programs(files: list[str], includes: dict[str, set[str]], programs: set[str], windows: set[str]) -> list[str]:
+    """Folders holding a program of their own, such as the developer's image converter, rather than part of the game.
+
+    Careful on purpose, since what is found only here does not block the game. A folder counts when it has its own
+    main(), the code outside it is larger, has a main() too and opens a window, and nothing outside includes its files."""
+    by_name: dict[str, list[str]] = defaultdict(list)
+    for name in files:
+        by_name[name.rsplit("/", 1)[-1].lower()].append(name)
+
+    def within(name: str, folder: str) -> bool:
+        return name.startswith(folder + "/")
+
+    def uses(folder: str) -> bool:
+        outside = {f for f in files if not within(f, folder)}
+        for header, where in includes.items():
+            header = header.replace("\\", "/")
+            tail = "/" + re.sub(r"^(\.{1,2}/)+", "", header).lower()
+            if any(within(f, folder) and ("/" + f).lower().endswith(tail) for f in by_name.get(tail.rsplit("/", 1)[-1], [])):
+                for name in where & outside:
+                    if posixpath.normpath(posixpath.join(posixpath.dirname(name), header)) not in outside:
+                        return True
+        return False
+
+    found: list[str] = []
+    for program in sorted(programs):
+        if any(within(program, folder) for folder in found):
+            continue
+        parents = [p.as_posix() for p in PurePosixPath(program).parents][:-1]
+        for folder in reversed(parents):  # the outermost first, so that tools/ covers everything in it
+            size = sum(within(f, folder) for f in files)
+            game = {f for f in programs if not within(f, folder)
+                    and not any(part.lower() in NOT_THE_GAME for part in PurePosixPath(f).parts[:-1])}
+            if game and size * 2 < len(files) and any(not within(f, folder) for f in windows) and not uses(folder):
+                found.append(folder)
+                break
+    return found
+
+
+def tools_only(where: set[str], tools: list[str]) -> list[str]:
+    """The separate programs that these files belong to, or [] when any of the files is the game's."""
+    folders = {next((t for t in tools if name.startswith(t + "/")), "") for name in where}
+    return [] if "" in folders else sorted(folders)
+
+
+def match_deps(includes: dict[str, set[str]], find_package: dict[str, set[str]], options: dict[str, str] | None = None,
+               tools: list[str] | None = None) -> list[dict]:
     table = deps_table()["deps"]
+    options = options or {}
     out = []
+
+    def add(key: str, evidence: str, where: set[str], only_if: str | None = None) -> None:
+        d = table[key]
+        only_in = tools_only(where, tools or []) if d["status"] == "blocker" else []
+        out.append(dict(id=key, name=d["name"], status="separate-program" if only_in else d["status"], vdpm=d.get("vdpm"),
+                        replacement=d.get("replacement"), note=d.get("note"), evidence=evidence, only_in=only_in, only_if=only_if))
+
     for key, d in table.items():
         ev = []
+        where: set[str] = set()
         for rx in d.get("includes", []):
             pat = re.compile(rx)
             hits = [i for i in includes if pat.search(i)]
             if hits:
                 ev.append("#include " + ", ".join(sorted(hits)[:3]))
+                where.update(*(includes[i] for i in hits))
         for name in d.get("cmake", []):
             if find_package.get(name):
                 ev.append(f"find_package({name})")
+                where |= find_package[name]
         if ev:
-            out.append(dict(id=key, name=d["name"], status=d["status"], vdpm=d.get("vdpm"), replacement=d.get("replacement"),
-                            note=d.get("note"), evidence="; ".join(ev)))
+            add(key, "; ".join(ev), where)
     # the generic SDL.h include means SDL2 unless SDL3/SDL1 is evident
     ids = {x["id"] for x in out}
-    if any(re.fullmatch(r"SDL\.h", i) for i in includes) and not ids & {"sdl2", "sdl3", "sdl12"}:
-        d = table["sdl2"]
-        out.append(dict(id="sdl2", name=d["name"], status=d["status"], vdpm=d["vdpm"], replacement=None, note=d.get("note"),
-                        evidence="#include \"SDL.h\" (SDL2 assumed)"))
-    order = {"blocker": 0, "platform-layer": 1, "replace": 2, "strip": 3, "build": 4, "available": 5, "header-only": 6}
+    any_case: dict[str, list[str]] = defaultdict(list)  # sdl.h is SDL.h to Windows
+    for header in includes:
+        any_case[header.lower()].append(header)
+    if "sdl.h" in any_case and not ids & {"sdl2", "sdl3", "sdl12"}:
+        add("sdl2", "#include \"SDL.h\" (SDL2 assumed)", set().union(*(includes[i] for i in any_case["sdl.h"])))
+        ids.add("sdl2")
+    if "sdl2" in ids or not ids & {"sdl3", "sdl12"}:
+        for key, d in table.items():
+            header = d.get("bare")
+            found = any_case.get(header.lower(), []) if header else []
+            if found and key not in ids:
+                needed = [options.get(i) for i in found]
+                option = needed[0] if all(needed) else None
+                add(key, f'#include "{header}" (SDL2 assumed' + (f"; only when {option} is on)" if option else ")"),
+                    set().union(*(includes[i] for i in found)), option)
+    order = {"separate-program": -1, "blocker": 0, "platform-layer": 1, "replace": 2, "strip": 3, "build": 4, "available": 5, "header-only": 6}
     out.sort(key=lambda x: (order.get(x["status"], 9), x["name"].lower()))
     return out
 
@@ -476,7 +711,10 @@ def asset_inventory(adir: Path | None, max_files: int = 20000, *, budget: ReadBu
         entries += 1
         if entries > max_files:
             raise ScanLimitError("Source asset entry limit exceeded")
-        if not p.is_file():
+        try:
+            if not p.is_file():
+                continue
+        except OSError:  # in a folder that cannot be opened, which walk() lists
             continue
         budget.ensure_local_file(p)
         n += 1
@@ -570,7 +808,7 @@ def scan(path: str | Path | None = None, asset_dir: str | None = None, *,
          max_config_bytes: int = 256 << 10, max_workspace_bytes: int = 512 << 10,
          max_entries: int = MAX_FILES, max_source_bytes: int = MAX_SOURCE_BYTES,
          max_asset_entries: int = 20000, max_image_bytes: int = 16 << 20,
-         max_read_bytes: int = 128 << 20) -> dict:
+         max_read_bytes: int = 128 << 20, skip_large: bool = False) -> dict:
     root = Path(path) if path else (find_project() or Path.cwd())
     root = root.resolve()
     if not root.is_dir():
@@ -586,20 +824,28 @@ def scan(path: str | Path | None = None, asset_dir: str | None = None, *,
     skip = set()
     if adir and adir.is_relative_to(root):
         skip.add(adir.relative_to(root).as_posix())
-    files = walk(root, skip, max_entries)
+    passed = Skipped(root)
+    files = walk(root, skip, max_entries, passed)
+    if adir is not None and adir.is_dir():
+        files += code_in_asset_folder(adir, max_asset_entries, passed)
     proj = detect_project(root, files, budget, max_config_bytes, max_workspace_bytes)
-    s = scan_sources(root, files, budget, max_source_bytes)
-    deps = match_deps(s["includes"], s["find_package"])
+    s = scan_sources(root, files, budget, max_source_bytes, passed if skip_large else None)
+    deps = match_deps(s["includes"], s["find_package"], s["options"], s["tools"])
     H = s["hits"]
     gl = H["gl"].report()
     gfx = H["gfx"].report()
     gfx_names = {x["name"] for x in gfx}
+    # Direct3D or Vulkan in a separate program only says nothing about how the game draws.
+    tool_gfx = {name: folders for name in ("Direct3D", "Vulkan") if name in gfx_names
+                and (folders := tools_only(H["gfx"].files[name], s["tools"]))}
+    gfx_names -= set(tool_gfx)
+    dep_status = {d["id"]: d["status"] for d in deps}
     uses_gl = any(d["id"] in ("opengl", "gles", "glew", "glad") for d in deps) or bool(gl)
     risky = [x for x in gl if x["name"] in GL_RISKY]
     glsl = dict(s["glsl"].most_common())
     gl_major = s["gl_major"].most_common(1)[0][0] if s["gl_major"] else None
-    api = ("Direct3D" if "Direct3D" in gfx_names or any(d["id"] == "d3d" for d in deps) else
-           "Vulkan" if "Vulkan" in gfx_names or any(d["id"] == "vulkan" for d in deps) else
+    api = ("Direct3D" if "Direct3D" in gfx_names or dep_status.get("d3d") == "blocker" else
+           "Vulkan" if "Vulkan" in gfx_names or dep_status.get("vulkan") == "blocker" else
            "OpenGL" if uses_gl else "SDL_Renderer" if "SDL_Renderer" in gfx_names else
            "software" if "software framebuffer (SDL surfaces/streaming textures)" in gfx_names else "unknown")
     summary = api + (f" {gl_major}.x context" if gl_major else "") + (f", GLSL {', '.join(glsl)}" if glsl else "")
@@ -631,7 +877,7 @@ def scan(path: str | Path | None = None, asset_dir: str | None = None, *,
     genre = genre_guess(H["genre"])
 
     # ------------------------------------------------------------------ verdicts
-    blockers, findings, stop = [], [], None
+    blockers, findings, notes, stop = [], [], [], None
     if not proj["c_files"]:
         other = ", ".join(f"{k} ({v})" for k, v in proj["languages"].items()) or "no recognised source"
         stop = dict(reason="no-c-cpp", tell_the_user=f"No C/C++ source here ({other}). ps-vita-porter ports C/C++ games with their full "
@@ -648,17 +894,27 @@ def scan(path: str | Path | None = None, asset_dir: str | None = None, *,
         findings.append(f"ud repo: {proj['ud']['incomplete']} function(s) in decomp/progress.json are not ported yet: the PC build must be "
                         "complete and working before the Vita port (finish it with universal-decompiler)")
     if proj["c_files"] and not proj["cmake"] and proj["build_systems"]:
-        findings.append(f"build system is {', '.join(proj['build_systems'])}, not CMake: add a CMake build first (PC target), then the Vita target")
+        notes.append(f"This game is built with {', '.join(proj['build_systems'])}. Vita games are usually built with CMake instead. You do not need "
+                     "to add that yourself: Build package writes a first draft when a game has no Vita build of its own.")
     for d in deps:
         if d["status"] in ("blocker",):
             blockers.append(f"{d['name']}: {d['replacement']}")
-        elif d["status"] in ("platform-layer", "replace", "build", "strip"):
-            findings.append(f"{d['name']} ({d['status']}): {d.get('replacement') or ''}".rstrip(": "))
+        elif d["status"] in PLAIN_STATUS:
+            findings.append(f"{d['name']} {PLAIN_STATUS[d['status']]}. {capital(d.get('replacement') or '')}")
+    in_tools: dict[str, list[str]] = defaultdict(list)
+    for name, folders in [(d["name"], d["only_in"]) for d in deps if d["only_in"]] + list(tool_gfx.items()):
+        for folder in folders:
+            if name not in in_tools[folder]:
+                in_tools[folder].append(name)
+    for folder, names in sorted(in_tools.items()):
+        findings.append(f"{' and '.join(names)} cannot run on the Vita, but only {folder} uses {'them' if len(names) > 1 else 'it'}. That folder "
+                        "looks like a separate program, such as a developer's tool, so this is not counted as a blocker. If it is "
+                        "part of the game, that part would have to be rewritten.")
     if risky:
-        findings.append("GL features vitaGL may not cover: " + ", ".join(x["name"] for x in risky) + " (references/vitagl.md)")
+        findings.append("OpenGL features that vitaGL, the Vita's version of OpenGL, may not have: " + ", ".join(x["name"] for x in risky) + ". The parts that use them may need changing")
     if glsl:
-        findings.append(f"GLSL shaders ({', '.join(glsl)}): runtime-compiled through vitaGL (GLSL translator / CG) with libshacccg.suprx; "
-                        "test the shader path early")
+        findings.append(f"GLSL shaders ({', '.join(glsl)}): the Vita prepares these while the game runs, which needs the file libshacccg.suprx on the "
+                        "Vita. Test them early")
     if portability["simd"]:
         findings.append(f"x86 SIMD in {portability['simd'][0]['where'][0]}...: NEON (arm_neon.h) or the scalar fallback")
     if portability["asm"]:
@@ -668,28 +924,33 @@ def scan(path: str | Path | None = None, asset_dir: str | None = None, *,
     if portability["alignment"]:
         findings.append("packed structs / unaligned typed loads: ARMv7 faults on unaligned 64-bit/float/NEON access; use memcpy")
     if inp["text_input"]:
-        findings.append("text input: the Vita needs the system IME dialog (SceImeDialog) for typing")
+        findings.append("The game asks the player to type. The Vita has no keyboard, so the game must open the Vita's on-screen one there")
     if network:
-        findings.append("network features: " + ", ".join(x["name"] for x in network) + " (strip or keep: intake)")
+        names = ["web addresses, which are often only links in the text" if x["name"] == "HTTP URLs" else x["name"] for x in network]
+        findings.append("Online features found: " + "; ".join(names) + ". You can decide later whether the Vita version keeps "
+                        "them. Leaving online play out is usually the easier start")
     if files_io["absolute"] or files_io["backslashes"]:
-        findings.append("hard-coded absolute paths or backslashes: route every path through the platform layer (app0:, ux0:data/)")
+        findings.append("Some file locations are written into the code in a way that only works on a PC (a full path, or backslashes). On "
+                        "the Vita, the game's own files are in app0: and its saves go in ux0:data/")
     for a in audio_apis:
         if a["name"] in ("FMOD", "BASS", "XAudio2/DirectSound", "waveOut"):
-            findings.append(f"audio through {a['name']}: replace behind the audio layer (SDL audio / SDL_mixer / OpenAL Soft)")
+            findings.append(f"The game plays sound through {a['name']}, which the Vita does not have. Use SDL2, SDL2_mixer or OpenAL Soft instead")
     if assets.get("found"):
         e = assets["estimate"]
         if e["textures_over_cdram"]:
-            findings.append(f"decoded textures ~{human(e['texture_bytes'])} exceed CDRAM ({CDRAM_MB} MiB): downscale/compress/stream (intake)")
+            findings.append(f"decoded textures ~{human(e['texture_bytes'])} are more than the Vita's {CDRAM_MB} MiB of graphics memory: make them smaller, compress them, or load fewer at once")
         if assets["textures"]["over_4096"]:
             blockers.append(f"{len(assets['textures']['over_4096'])} texture(s) over 4096 px, the GPU's limit: they must be downscaled")
     if api in ("Direct3D", "Vulkan"):
-        blockers.append(f"the renderer uses {api}: it needs an OpenGL (vitaGL) backend in the platform layer before anything shows on the Vita")
+        blockers.append(f"the renderer uses {api}: the game needs drawing code for OpenGL (vitaGL) before anything shows on the Vita")
+
+    findings = [text.strip().rstrip(".") + "." for text in findings]
 
     from vita_porter.intake import questions
     report = dict(project=proj, dependencies=deps, graphics=graphics, input=inp, display=display, portability=portability, threads=threads,
                   files=files_io, network=network, audio=dict(apis=audio_apis), assets=assets, genre=genre,
-                  quit=s["quit"].report(), findings=findings, blockers=blockers, stop=stop, source_files=s["source_files"],
-                  files_indexed=len(files), config=cfg)
+                  quit=s["quit"].report(), findings=findings, notes=notes, blockers=blockers, stop=stop, source_files=s["source_files"],
+                  files_indexed=len(files), config=cfg, not_read=passed.report())
     report["app"] = cfg.get("app", {})
     report["intake"] = questions(report, root)
     report.pop("config")
@@ -714,7 +975,7 @@ def format_report(r: dict, questions_only: bool = False) -> str:
         L.append("  dependencies:")
         for d in r["dependencies"]:
             what = f"vdpm {d['vdpm']}" if d.get("vdpm") and d["status"] == "available" else d.get("replacement") or ""
-            L.append(f"    [{d['status']:>14}] {d['name']}: {what}  ({d['evidence']})")
+            L.append(f"    [{STATUS_LABELS.get(d['status'], d['status']):>19}] {d['name']}: {what}  ({d['evidence']})")
         if not r["dependencies"]:
             L.append("    (none recognised)")
         g = r["graphics"]
@@ -758,12 +1019,14 @@ def format_report(r: dict, questions_only: bool = False) -> str:
         L.append(f"  genre:      {r['genre']['guess']} {r['genre']['scores']}")
         for x in r["findings"]:
             L.append(f"  FINDING:    {x}")
+        for x in r["notes"]:
+            L.append(f"  NOTE:       {x}")
         for x in r["blockers"]:
             L.append(f"  BLOCKER:    {x}")
         if r["stop"]:
             L.append(f"  STOP:       {r['stop']['tell_the_user']}")
         L.append("")
-    L.append("Intake questions (ask once, grouped; every answer + declined alternatives + reason go in PORT_PLAN.md):")
+    L.append("Questions to settle when planning the port:")
     topic = None
     for q in r["intake"]:
         if q["topic"] != topic:

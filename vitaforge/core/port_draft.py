@@ -19,6 +19,7 @@ if str(_VENDOR) not in sys.path:
 from vita_porter import init as porter_init  # noqa: E402
 from vita_porter import scan  # noqa: E402
 
+from . import controls as control_layouts, draft_headers, home_art  # noqa: E402
 from .limits import DEFAULT_LIMITS, Limits  # noqa: E402
 from .projects import ProjectError  # noqa: E402
 
@@ -32,6 +33,7 @@ ADDED_SETTINGS = f"{ADDED_CODE}/settings.txt"
 # Memory for a drafted game, in MB. newlib gives 128 without being asked, which a PC game can outgrow; a Vita app
 # has about 256 MB for its program, stacks, libraries and this together, so 192 leaves about 64 for the rest.
 MEMORY_MB, MEMORY_LOW_MB, MEMORY_HIGH_MB = 192, 16, 224
+APP_MB, MEMORY_SPARE_MB = 256, 16  # what an app has in all, and what stacks, sound and the system's libraries need
 ADDED_DATA = "add-data"  # in the source's draft folder: files the source does not include
 SOURCE_EXT = {".c", ".cc", ".cpp", ".cxx"}
 HEADER_EXT = {".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp"}
@@ -39,13 +41,16 @@ HEADER_EXT = {".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp"}
 NOT_GAME = {"test", "tests", "example", "examples", "demo", "demos", "doc", "docs", "android", "ios",
             "win32", "windows", "msvc", "visualc", "macosx", "macos", "linux", "emscripten", "xcode", ADDED_DATA,
             ADDED_CODE}
-NOT_DATA = NOT_GAME | {"po", "m4", "cmake", "autom4te.cache", "debian", "packaging", "installer", "dist"}
+NOT_DATA = NOT_GAME | {"po", "m4", "cmake", "autom4te.cache", "debian", "packaging", "installer", "dist",
+                       home_art.ART_DIR, home_art.OWN_DIR}
+_TEST_DATA = re.compile(r"(?i)(?:^|[_.-])tests?(?:[_.-]|$)")  # such as _test_savegames
 BUILD_FILES = re.compile(r"(?i)^(makefile(\..*)?|cmakelists\.txt|.*\.(am|in|mk|cmake|vcxproj|sln)|\..*)$")
 # pkg-config module for each library the scanner can report.
 PKG_MODULES = {"sdl2": "sdl2", "sdl2_image": "SDL2_image", "sdl2_mixer": "SDL2_mixer", "sdl2_ttf": "SDL2_ttf",
                "sdl2_net": "SDL2_net", "sdl2_gfx": "SDL2_gfx", "zlib": "zlib", "libpng": "libpng",
                "freetype": "freetype2", "vorbis": "vorbisfile", "ogg": "ogg", "expat": "expat"}
 # Static libraries that the SDL add-ons need but their pkg-config files leave out.
+LIBRARY_FILES = {"gettext": "intl"}  # libraries VitaSDK offers without a pkg-config file
 EXTRA_LIBS = {"sdl2_image": ["jpeg", "png16", "webp", "sharpyuv", "z"], "sdl2_mixer": ["FLAC", "vorbisfile",
               "vorbis", "ogg", "modplug", "mpg123"], "sdl2_ttf": ["freetype", "bz2", "png16", "z"]}
 _MAIN = re.compile(r"(?m)^[ \t]*(?:(?:extern\s+\"C\"\s+)?(?:int|void)\s+)?(?:SDL_)?main\s*\(")
@@ -108,43 +113,43 @@ _SETTINGS = """# VitaForge draft settings. Change what follows an "=", then run 
 # memory = how many MB the game may use for itself, from {low} to {high}. Lower it if the game will not
 # start; raise it if the game runs out. A game whose code sets its own amount ignores this.
 memory = {memory}
+
+# arguments = options the game is started with, as typed after its name on a PC. None if empty.
+arguments ={arguments}
 """
 _SCREEN_SETTINGS = """
 # screen = fit    the game's picture fills the Vita screen without stretching
 # screen = off    leave the screen to the game
 screen = {screen}
 
-# controls = keys    the buttons and left stick below type these keys
+# touch = click    touching the screen clicks there, as a mouse would
+# touch = off      leave touches to the game
+touch = click
+
+# controls = keys    the buttons and sticks do what is listed below
 # controls = off     leave the controls to the game
 controls = {controls}
 
-# Key names are SDL's, for example: A, 5, Space, Return, Escape, Tab, Backspace, Up,
-# Left Ctrl, Left Alt, Left Shift, F1. Use none for a button that should do nothing.
-up = Up
-down = Down
-left = Left
-right = Right
-stick up = Up
-stick down = Down
-stick left = Left
-stick right = Right
-cross = Space
-circle = Escape
-square = Left Ctrl
-triangle = Left Alt
-l = Left Shift
-r = Tab
-start = Return
-select = P
+# Each can type a key. Key names are SDL's, for example: A, 5, Space, Return, Escape, Tab, Backspace, Up,
+# Left Ctrl, Left Alt, Left Shift, F1. Or each can be a mouse: Left click, Right click, Middle click,
+# Wheel up, Wheel down, Pointer up, Pointer down, Pointer left, Pointer right. Use none for nothing.
+{layout}
+
+# pointer speed = how fast the pointer moves, from 1 to 10
+pointer speed = 5
 """
 
 
-def settings_text(screen: bool | None = None, controls: bool = False) -> str:
-    """The settings file: memory, and the screen and button lines when the draft adds those (screen not None)."""
-    text = _SETTINGS.format(low=MEMORY_LOW_MB, high=MEMORY_HIGH_MB, memory=MEMORY_MB)
+def settings_text(screen: bool | None = None, controls: bool = False, arguments: str = "",
+                  layout: dict[str, str] = control_layouts.KEYBOARD) -> str:
+    """The settings file: memory, and the screen and control lines when the draft adds those (screen not None)."""
+    text = _SETTINGS.format(low=MEMORY_LOW_MB, high=MEMORY_HIGH_MB, memory=MEMORY_MB,
+                            arguments=f" {arguments}" if arguments else "")
     if screen is None:
         return text
-    return text + _SCREEN_SETTINGS.format(screen="fit" if screen else "off", controls="keys" if controls else "off")
+    return text + _SCREEN_SETTINGS.format(
+        screen="fit" if screen else "off", controls="keys" if controls else "off",
+        layout="\n".join(f"{name} = {layout[name]}" for name in control_layouts.INPUTS))
 
 
 # The file calls vitaforge_files.c takes over, by linking with -Wl,--wrap.
@@ -152,21 +157,66 @@ _WRAPPED = ("fopen", "freopen", "open", "stat", "lstat", "access", "truncate", "
             "rename", "chdir", "getcwd", "opendir", "readdir", "readdir_r", "closedir", "rewinddir", "seekdir",
             "telldir", "dirfd")
 _OWN_MEMORY = re.compile(r"\b_newlib_heap_size_user\b")
+_FULLSCREEN = re.compile(r"\bSDL_WINDOW_FULLSCREEN")
+# A game that compares its command line with "windowed", such as strcmp(argv[i], "--windowed") == 0.
+_WINDOWED = re.compile(r"""(?m)^(?=[^\n]*\barg\w*)(?=[^\n]*(?:cmp|==|compare))[^\n]*"(-{0,2}windowed)\"""")
 
 
 def wrap_options(sdl: bool) -> list[str]:
     return [f"-Wl,--wrap={name}" for name in _WRAPPED + (("SDL_GetPrefPath",) if sdl else ())]
 
 
+def _start_arguments(code: str) -> str:
+    """The option that starts the game in a window, if it has one: a draft scales a window, not true fullscreen."""
+    found = _WINDOWED.search(code) if _FULLSCREEN.search(code) and _DRAWS.search(code) else None
+    return found.group(1) if found else ""
+
+
+def _packaged_names(data_dirs: dict[str, str]) -> str | None:
+    """C code telling vitaforge_files.c which folders are packaged under another name than data/<their own>."""
+    moved = {folder: target for folder, target in data_dirs.items() if target != f"data/{folder}" and target != folder}
+    if not moved:
+        return None
+
+    def text(value: str) -> str:
+        return '"' + "".join(chr(b) if chr(b).isalnum() and b < 128 or chr(b) in "/._- " else f"\\{b:03o}"
+                             for b in value.encode("utf-8", "surrogateescape")) + '"'
+
+    pairs = "".join(f"    {text(folder)}, {text(target)},\n" for folder, target in sorted(moved.items()))
+    return ("/* Written by VitaForge: folders of the game's source, and where the package has them. */\n"
+            "extern const char *const vfd_packaged[];\n"
+            f"const char *const vfd_packaged[] = {{\n{pairs}    0}};\n")
+
+
 def _runtime(*names: str) -> dict[str, str]:
     return {f"{ADDED_CODE}/{name}": (RUNTIME / name).read_text(encoding="utf-8") for name in names}
+
+
+# What a draft's notes are about, most important first, and how the build result marks each. A note starts with one of
+# these and a colon, and the result shows one entry for each. "If the build stopped" is only shown when it did.
+NOTE_TOPICS = {
+    "If the build stopped": "info",
+    "Save folders to check": "warning",
+    "Libraries the draft cannot use": "warning",
+    "Files not read": "warning",
+    "Buttons": "info",
+    "Screen": "info",
+    "Start": "info",
+    "Saves and settings": "info",
+    "Memory": "info",
+    "Game files": "info",
+    "Filled in for the game": "info",
+    "Left out": "info",
+    "Taken from the game's makefiles": "info",
+}
 
 
 def _file_notes(code: str, folder: str, own: str, sdl: bool) -> list[str]:
     """Notes about where a draft saves and how much memory it has."""
     preferences = f" SDL's preference folder is in {own} too." if sdl else ""
     saves = (f"Saves and settings: a file the game writes next to itself (a relative path or app0:) goes to "
-             f"{own}/saved, and is read from there before the packaged one.{preferences} VitaForge's messages go to "
+             f"{own}/saved, and is read from there before the packaged one. The player's home folder (HOME) is {own}/home."
+             f"{preferences} VitaForge's messages go to "
              f"{own}/vitaforge-log.txt. Full paths such as ux0: in the game's code, and the Vita's own sce file "
              "calls, are not redirected.")
     where = f"{folder}/{ADDED_CODE}/settings.txt"
@@ -180,13 +230,15 @@ def _file_notes(code: str, folder: str, own: str, sdl: bool) -> list[str]:
     return [saves, memory]
 
 
-def _added_code(code: str, folder: str) -> tuple[dict[str, str], list[str]]:
+def _added_code(code: str, folder: str, arguments: str = "") -> tuple[dict[str, str], list[str]]:
     """The files a draft adds for the screen and buttons (none if neither applies), and notes about them."""
     draws, reads_keys = bool(_DRAWS.search(code)), bool(_READS_KEYS.search(code))
-    if not draws and not reads_keys:
+    mouse = control_layouts.uses_mouse(code)
+    if not draws and not reads_keys and not mouse:
         return {}, []
     own_controller = bool(_USES_CONTROLLER.search(code))
-    controls = reads_keys and not own_controller
+    kind, layout = control_layouts.choose(code, reads_keys, pointer=draws)
+    controls = not own_controller and (reads_keys or kind == "Mouse game")
     where = f"{folder}/{ADDED_CODE}/settings.txt"
     if draws:
         screen_note = ("Screen: a window smaller or larger than the Vita's 960x544 is scaled to fit it without "
@@ -195,20 +247,31 @@ def _added_code(code: str, folder: str) -> tuple[dict[str, str], list[str]]:
                        f"screen = off in {where}.")
     else:
         screen_note = "Screen: not changed. The game does not draw with SDL's renderer."
+    change = f"See and change them all in {where}, or with Change controls in the Build package window."
     if own_controller:
-        buttons = ("Buttons: the game has its own controller support, so it is left alone. To have the buttons "
-                   f"type keys instead: controls = keys in {where}.")
-    elif not reads_keys:
+        buttons = ("Buttons: the game has its own controller support, so it is left alone. To use VitaForge's "
+                   f"controls instead: controls = keys in {where}.")
+    elif not controls:
         buttons = ("Buttons: not changed. The game does not appear to read the keyboard. To have the buttons type "
                    f"keys anyway: controls = keys in {where}.")
+    elif kind == "Mouse game":
+        buttons = ("Buttons: the game is played with a mouse, so the sticks and D-pad move a pointer, Cross is the left "
+                   f"button, Circle the right and Square the middle. {change}")
     else:
-        buttons = ("Buttons: the D-pad and left stick type the arrow keys, Cross Space, Circle Escape, Start "
-                   f"Return. See and change them all in {where}.")
-        if _USES_JOYSTICK.search(code):
-            buttons += (" The game's own joystick code expects a PC controller, so it is switched off; "
-                        "controls = off brings it back.")
-    files = _runtime("vitaforge_draft.c", "vitaforge_draft.h")
-    files[ADDED_SETTINGS] = settings_text(draws, controls)
+        moves = "the arrow keys" if layout["up"] == "Up" else "W, A, S and D"
+        does = lambda name: f"is a {layout[name].lower()}" if "click" in layout[name] else f"types {layout[name]}"
+        buttons = (f"Buttons: the D-pad and left stick type {moves}, Cross {does('cross')}, Circle {does('circle')} "
+                   f"and Start {does('start')}. ")
+        if kind == "Keyboard and mouse game":
+            buttons += "The right stick moves a pointer, R is a left click and L a right click. "
+        buttons += change
+    if mouse:
+        buttons += " Touching the screen clicks there."
+    if controls and _USES_JOYSTICK.search(code):
+        buttons += (" The game's own joystick code expects a PC controller, so it is switched off; "
+                    "controls = off brings it back.")
+    files = _runtime("vitaforge_draft.c", "vitaforge_draft.h", "vitaforge_frames.c", "vitaforge_frames.h")
+    files[ADDED_SETTINGS] = settings_text(draws, controls, arguments, layout)
     return files, [screen_note, buttons]
 
 
@@ -232,6 +295,30 @@ def draft_ids(name: str, identity: str) -> tuple[str, str]:
     number = int(identity[:12], 16)
     title_id = f"VFD{chr(ord('A') + number % 26)}{number // 26 % 100000:05d}"
     return title_id, f"{porter_init.data_folder_name(name)[:24]}-draft-{identity[:8]}"
+
+
+PICTURE_LINES = [
+    "# The home screen pictures, which VitaForge makes at each build.",
+    f"foreach(picture {' '.join(home_art.ART_FILES)})",
+    f'  if(EXISTS "${{CMAKE_SOURCE_DIR}}/{home_art.ART_DIR}/${{picture}}")',
+    f'    list(APPEND added_data FILE "${{CMAKE_SOURCE_DIR}}/{home_art.ART_DIR}/${{picture}}" '
+    f'"{home_art.ART_DIR}/${{picture}}")',
+    "  endif()",
+    "endforeach()",
+]
+
+
+def with_pictures(cmake: str) -> str:
+    """A draft from before there were home screen pictures, made to package them. Any other build file is unchanged."""
+    call = re.search(r"(?m)^vita_create_vpk\(", cmake)
+    if not call or home_art.ART_DIR in cmake or "${added_data}" not in cmake[call.end():] or not is_draft(cmake):
+        return cmake
+    return cmake[:call.start()] + "\n".join(PICTURE_LINES) + "\n" + cmake[call.start():]
+
+
+def is_draft(cmake: str) -> bool:
+    """Whether a build file is a draft, also after small edits: its program is still called game."""
+    return bool(re.search(r"(?m)^add_executable\(game\s", cmake)) and bool(_VITA_CALL.search(cmake))
 
 
 # A call, not a definition (function(vita_create_vpk ...)) or a comment: CMake commands start their line.
@@ -339,7 +426,7 @@ def _in_source(relative: str) -> str:
     return '"${CMAKE_SOURCE_DIR}' + ("" if relative == "." else "/" + _escape(relative)) + '"'
 
 
-def _files_cmake(own: str, sdl: bool) -> list[str]:
+def _files_cmake(own: str, sdl: bool, renamed: bool = False) -> list[str]:
     """CMake for saves and memory: the added object files, and the file calls routed to them."""
     wraps = wrap_options(sdl)
     return [
@@ -361,8 +448,15 @@ def _files_cmake(own: str, sdl: bool) -> list[str]:
         f'  message(FATAL_ERROR "memory in {ADDED_SETTINGS} must be a whole number of MB from {MEMORY_LOW_MB} '
         f"""to {MEMORY_HIGH_MB}, not '${{VFD_HEAP_MB}}'.")""",
         "endif()",
+        "# VitaForge sets a limit when the program itself is so large that this would not fit beside it.",
+        "if(DEFINED VFD_HEAP_LIMIT AND VFD_HEAP_MB GREATER VFD_HEAP_LIMIT)",
+        "  set(VFD_HEAP_MB ${VFD_HEAP_LIMIT})",
+        "endif()",
         "add_library(vitaforge_files OBJECT",
         f'  "${{CMAKE_SOURCE_DIR}}/{ADDED_CODE}/vitaforge_files.c"',
+        *([f'  "${{CMAKE_SOURCE_DIR}}/{ADDED_CODE}/vitaforge_packaged.c"'] if renamed else []),
+        f'  "${{CMAKE_SOURCE_DIR}}/{ADDED_CODE}/vitaforge_args.c"',
+        f'  "${{CMAKE_SOURCE_DIR}}/{ADDED_CODE}/vitaforge_unix.c"',
         f'  "${{CMAKE_SOURCE_DIR}}/{ADDED_CODE}/vitaforge_heap.c")',
         "target_compile_options(vitaforge_files PRIVATE -std=gnu11)",
         "target_compile_definitions(vitaforge_files PRIVATE",
@@ -372,13 +466,16 @@ def _files_cmake(own: str, sdl: bool) -> list[str]:
         "target_sources(game PRIVATE $<TARGET_OBJECTS:vitaforge_files>)",
         "target_link_options(game PRIVATE",
         *["  " + " ".join(f'"{option}"' for option in wraps[start:start + 4]) for start in range(0, len(wraps), 4)],
+        '  "-Wl,--wrap=main"  # arguments = in vitaforge-draft/settings.txt',
         ")",
     ]
 
 
 def draft(source: str | Path, limits: Limits | None = None, name: str | None = None,
-          folder: str = DRAFT_DIR, identity: str | None = None) -> dict:
-    """Return {"cmake": text, "files": {path: text}, "title_id": str, "notes": [str]} for a source folder."""
+          folder: str = DRAFT_DIR, identity: str | None = None, sdk: Path | None = None) -> dict:
+    """Return {"cmake": text, "files": {path: text}, "title_id": str, "notes": [str]} for a source folder.
+
+    sdk: the VitaSDK folder, to compare the header names the game uses with the real ones."""
     limits = limits or DEFAULT_LIMITS
     source = Path(source).resolve()
     if not source.is_dir():
@@ -387,7 +484,7 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
         files = scan.walk(source, set(), limits.max_source_entries)
         report = scan.scan(source, max_entries=limits.max_source_entries,
                            max_source_bytes=limits.max_source_file_bytes,
-                           max_read_bytes=limits.max_source_read_bytes)
+                           max_read_bytes=limits.max_source_read_bytes, skip_large=True)
     except scan.ScanLimitError as exc:
         raise ProjectError(str(exc)) from exc
     budget = scan.ReadBudget(source, limits.max_source_read_bytes)
@@ -397,7 +494,10 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
 
     def text_of(path: Path) -> str:
         if path not in texts:
-            texts[path] = scan.read(path, budget, limits.max_source_file_bytes).replace("\r\n", "\n")  # Windows
+            try:  # a draft compiles these files, so one that cannot be read in full stops it
+                texts[path] = scan.read(path, budget, limits.max_source_file_bytes).replace("\r\n", "\n")  # Windows
+            except scan.ScanLimitError as exc:
+                raise ProjectError(str(exc)) from exc
         return texts[path]
 
     def relative(path: Path) -> str:
@@ -411,8 +511,8 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
     all_sources = sorted(p for p in files if p.suffix.lower() in SOURCE_EXT)
     sources = [p for p in all_sources if usable(p)]
     if len(sources) < len(all_sources):
-        notes.append(f"{len(all_sources) - len(sources)} source file(s) in test, documentation or other-platform "
-                     "folders were left out.")
+        notes.append(f"Left out: {len(all_sources) - len(sources)} source file(s) in test, documentation or other-platform "
+                     "folders.")
     if not sources:
         raise ProjectError("No C or C++ source files were found to build.")
 
@@ -421,30 +521,67 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
         # Prefer the program that draws: the one that includes SDL, then the shortest path.
         keep = sorted(with_main, key=lambda p: ("SDL" not in text_of(p), len(relative(p).split("/")), relative(p)))[0]
         sources = [p for p in sources if p == keep or p not in with_main]
-        notes.append(f"Several files define main(); only {relative(keep)} is built. Left out: "
+        notes.append(f"Left out: several files define main(), so only {relative(keep)} is built, without "
                      + ", ".join(relative(p) for p in with_main if p != keep)[:300])
     elif not with_main:
-        notes.append("No main() was found, so the link step will probably fail.")
+        notes.append("If the build stopped: no main() was found, and a program cannot be linked without one.")
 
     code = "\n".join(scan.strip_comments(text_of(p)) for p in files
                      if p.suffix.lower() in SOURCE_EXT | HEADER_EXT and usable(p))
     sdl = any(d["id"] == "sdl2" for d in report["dependencies"])
-    added_files, added_notes = _added_code(code, folder) if sdl else ({}, [])
+    unread = report["not_read"]["files"] + [f for f in report["not_read"]["folders"] if f["reason"] == scan.UNOPENED]
+    if unread:
+        notes.append("Files not read: these were passed over while working out what the game needs: "
+                     + ", ".join(f"{item['path']} ({item['reason']})" for item in unread)[:300])
+    arguments = _start_arguments(code) if sdl else ""
+    added_files, added_notes = _added_code(code, folder, arguments) if sdl else ({}, [])
     helps = bool(added_files)  # the screen and buttons; saves and memory are added to every draft
     added_files.setdefault(ADDED_SETTINGS, settings_text())
-    added_files.update(_runtime("vitaforge_files.c", "vitaforge_files.h", "vitaforge_heap.c"))
+    added_files.update(_runtime("vitaforge_files.c", "vitaforge_files.h", "vitaforge_heap.c", "vitaforge_args.c",
+                                "vitaforge_unix.c"))
+    if arguments:
+        added_notes.append(f"Start: the game is started with \"{arguments}\", because the draft can only scale a game that "
+                           f"runs in a window. To change it: arguments = in {folder}/{ADDED_SETTINGS}.")
 
-    include_dirs = sorted({relative(p.parent) for p in files if p.suffix.lower() in HEADER_EXT and usable(p)})
+    header_files = [p for p in files if p.suffix.lower() in HEADER_EXT and usable(p)]
+    include_dirs = sorted({relative(p.parent) for p in header_files})
+    headers = draft_headers.Headers([relative(p) for p in header_files], include_dirs, sdk)
+    headers.add_sources([relative(p) for p in sources])
+    for path in sorted({*sources, *header_files}):
+        headers.add_file(relative(path), scan.strip_comments(text_of(path)))
+    whole = [p for p in sources if relative(p) not in headers.included_sources or p in with_main]
+    if whole and len(whole) < len(sources):
+        notes.append(f"Left out: {len(sources) - len(whole)} source file(s) that other files include were not built on their own.")
+        sources = whole
+    for library in sorted(headers.carried):
+        added_files.update({f"{ADDED_CODE}/{name}": text for name, text in draft_headers.library_files(library).items()})
+        added_notes.append(f"Filled in for the game: the download leaves out {draft_headers.CARRIED_NAMES[library]}, which the game needs, so "
+                           "VitaForge's own copy is used. It may differ from the version the game was made with.")
+    if headers.other_case:
+        added_notes.append("Filled in for the game: header names written with other capitals than the real files: "
+                           + ", ".join(f"{name} ({real})" for name, real in sorted(headers.other_case.items()))[:300])
 
     dependencies = [d for d in report["dependencies"]]
     wanted = [d["id"] for d in dependencies if d["id"] in PKG_MODULES]
+    plain = [d["id"] for d in dependencies if d["id"] in LIBRARY_FILES]
+    packages = {d["id"]: d["vdpm"] or d["id"] for d in dependencies}
     for dependency in dependencies:
-        if dependency["status"] not in ("available", "header-only"):
-            notes.append(f"{dependency['name']}: {dependency['status']}. {dependency.get('note') or ''}".strip())
-        elif dependency["id"] not in PKG_MODULES:
-            notes.append(f"{dependency['name']} was detected but the draft does not link it.")
+        if dependency["only_in"]:
+            notes.append(f"Left out: {dependency['name']} is used only in {', '.join(dependency['only_in'])}, which looks like a separate "
+                         "program, so the draft does not link it.")
+        elif dependency["id"] == "win32":
+            notes.append("Left out: the game has Windows-only code, which a Vita build normally skips.")
+            notes.append("If the build stopped: the game has Windows-only code. If an error is in that code, that part "
+                         "needs a Vita version.")
+        elif dependency["id"] == "sdl12" and "sdl2" in wanted:
+            continue  # a choice in the game's code, and the draft takes SDL2
+        elif dependency["status"] not in ("available", "header-only"):
+            means = scan.PLAIN_STATUS.get(dependency["status"], "cannot be used on the Vita")
+            notes.append(f"Libraries the draft cannot use: {dependency['name']} {means}. {dependency.get('note') or ''}".strip())
+        elif dependency["id"] not in PKG_MODULES and dependency["id"] not in LIBRARY_FILES:
+            notes.append(f"Libraries the draft cannot use: {dependency['name']} was detected but the draft does not link it.")
     if report.get("graphics") and any("OpenGL" in str(item) for item in report["graphics"]):
-        notes.append("The game uses OpenGL, which this draft does not set up (it needs vitaGL).")
+        notes.append("Libraries the draft cannot use: the game uses OpenGL, which this draft does not set up (it needs vitaGL).")
 
     name = re.sub(r"[^A-Za-z0-9 ._-]", "", name or source.name).strip(" .") or "game"
     version = None
@@ -455,9 +592,9 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
             name, version = found.group(1).strip(), found.group(2).strip()
     name = re.sub(r"[^A-Za-z0-9 ._-]", "", name)[:40] or "game"
     title_id, data_folder = draft_ids(name, identity or draft_identity(source))
-    notes.insert(0, f"This draft has its own title ID ({title_id}). Build settings it recognises as used for saving or "
-                    f"configuration, and any that name a folder on the Vita, point to ux0:data/{data_folder}. A game "
-                    "with a fixed save path in its own code can still reach real saves.")
+    notes.insert(0, f"Saves and settings: this draft keeps its files in its own folder on the Vita, ux0:data/{data_folder}, "
+                    "apart from any other version of the game. A game with a fixed save path in its own code can "
+                    "still reach real saves; VitaForge lists the ones it finds.")
 
     defines: dict[str, str | None] = {}
     unclear: list[str] = []
@@ -505,16 +642,24 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
             if own != text and use != "written":
                 moved.append(f"{key} (was {_VITA_PATH.search(text).group(0)})")
             defines[key] = f'"{own}"' if quoted else own
+    configured = any(p.name in ("configure.ac", "configure.in", "configure", "config.h.in") for p in files if usable(p))
+    makes_config = headers.wants_config and configured
+    if makes_config:
+        defines["HAVE_CONFIG_H"] = None
+        notes.append("Filled in for the game: its configure script would write a config.h. The draft writes one instead, from what the "
+                     "code asks about and what VitaSDK has.")
+    elif "HAVE_CONFIG_H" in defines and not any(p.name == "config.h" for p in header_files):
+        del defines["HAVE_CONFIG_H"]  # its configure script writes that file, and a draft does not run it
     warnings = []
     if moved:
         warnings.append(
-            "Settings moved for safety: they named folders a real port may use, and their names do not show whether "
+            "Save folders to check: some settings were moved for safety. They named folders a real port may use, and their names do not show whether "
             f"the game writes there, so they now point into ux0:data/{data_folder}. If the game only reads one, copy "
             f"its files there, or put the old path back in {folder}/CMakeLists.txt (the game can then change what "
             f"is in it): {', '.join(sorted(moved))}"[:1000])
     if unclear:
         warnings.append(
-            f"VitaForge cannot tell what the game uses these for. Check them in {folder}/CMakeLists.txt: saving to "
+            f"Save folders to check: VitaForge cannot tell what the game uses these for. Check them in {folder}/CMakeLists.txt: saving to "
             "one may fail, and a game that adds a folder name to ux0:data/ itself can change a real port's files: "
             f"{', '.join(sorted(unclear))}"[:1000])
     added_notes += _file_notes(code, folder, f"ux0:data/{data_folder}", sdl)
@@ -525,12 +670,19 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
             fixed.append(f"{relative(path)} ({', '.join(named[:3])})")
     if fixed:
         warnings.append(
-            "Vita folders written in the game's own code, which VitaForge does not change. If the game saves there, "
+            "Save folders to check: Vita folders are written in the game's own code, which VitaForge does not change. If the game saves there, "
             "testing this draft can change a real port's files: back those folders up first, or change the path in "
             f"these files: {'; '.join(fixed[:6])}"[:1000])
     notes[1:1] = warnings + added_notes  # beside the first note, since the report shows only the first few
+    # A library behind a build option that the draft leaves off, such as OpenTyrian's WITH_NETWORK, is not needed.
+    for dependency in dependencies:
+        option = dependency["only_if"]
+        if option and option not in defines and dependency["id"] in wanted:
+            wanted.remove(dependency["id"])
+            notes.append(f"Left out: {dependency['name']} is only used when the game is built with {option}, which this draft leaves "
+                         "off, so the draft does not link it.")
     if defines:
-        notes.append("Settings taken from the project's makefiles, to check: "
+        notes.append("Taken from the game's makefiles: "
                      + ", ".join(f"{k}={v}" if v is not None else k for k, v in sorted(defines.items()))[:400])
 
     # A data folder holds no code and sits next to code (or at the top).
@@ -541,11 +693,15 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
             has_code.add(holder)
             holder = holder.parent
     data_dirs: dict[Path, str] = {}
+    test_data: set[str] = set()
     for path in sorted(files):
         if BUILD_FILES.match(path.name) or path.is_symlink() or ";" in relative(path) or "\n" in relative(path):
             continue
         parts = Path(relative(path)).parts[:-1]
         if not parts or any(part.lower() in NOT_DATA or part.startswith(".") for part in parts):
+            continue
+        if any(map(_TEST_DATA.search, parts)):
+            test_data.add("/".join(parts[:next(i for i, part in enumerate(parts) if _TEST_DATA.search(part)) + 1]))
             continue
         current = source
         for part in parts:
@@ -555,15 +711,21 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
                 data_dirs.setdefault(current, target)
                 break
     if data_dirs:
-        notes.append("Folders packaged as game data: " + ", ".join(relative(p) for p in data_dirs)[:300])
+        notes.append("Game files: folders packaged as game data: " + ", ".join(relative(p) for p in data_dirs)[:300])
     else:
-        notes.append("No game data folder was found. If the game needs data files, add them to the package.")
-    notes.append(f"Game files the source does not include can be put in this project's {folder}/{ADDED_DATA} "
+        notes.append("Game files: no game data folder was found. If the game needs data files, add them to the package.")
+    notes.append(f"Game files: any that the source does not include can be put in this project's {folder}/{ADDED_DATA} "
                  "folder; the next build packages them as data/.")
-    unchanged = "paths" if helps else "controls, paths and screen size"
-    notes.append(f"No LiveArea artwork was added, and {unchanged} in the game's own code are unchanged.")
+    if test_data:
+        notes.append(f"Left out: kept out of the package as test data: {', '.join(sorted(test_data))}"[:300])
+    packaged_names = _packaged_names({relative(p): target for p, target in data_dirs.items()})
+    if packaged_names:
+        added_files[f"{ADDED_CODE}/vitaforge_packaged.c"] = packaged_names
 
-    languages = "C CXX" if any(p.suffix.lower() != ".c" for p in sources) else "C"
+    shown = home_art.game_name(source, files, name)
+    library_sources = [name for name in added_files if name.startswith(f"{ADDED_CODE}/libraries/")
+                       and Path(name).suffix in SOURCE_EXT]
+    languages = "C CXX" if library_sources or any(p.suffix.lower() != ".c" for p in sources) else "C"
     lines = [
         "# Draft Vita build written by VitaForge from the source folder. It does not change the game's code.",
         "# Edit it as the port progresses: VitaForge does not overwrite this file.",
@@ -573,16 +735,19 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
         "",
         "add_executable(game",
         *[f"  {_quote(relative(p))}" for p in sources],
+        *[f"  {_quote(name)}" for name in library_sources],
         ")",
         "",
-        *_files_cmake(f"ux0:data/{data_folder}", sdl),
+        *_files_cmake(f"ux0:data/{data_folder}", sdl, packaged_names is not None),
     ]
     if helps:
         lines += [
             "",
-            "# Screen scaling and buttons-to-keys, set in vitaforge-draft/settings.txt. The header renames the",
+            "# Screen scaling, buttons and touch, set in vitaforge-draft/settings.txt. The header renames the",
             "# game's SDL calls so they pass through that code; the game's files are not changed.",
-            f'add_library(vitaforge_draft STATIC "${{CMAKE_SOURCE_DIR}}/{ADDED_CODE}/vitaforge_draft.c")',
+            f'add_library(vitaforge_draft STATIC "${{CMAKE_SOURCE_DIR}}/{ADDED_CODE}/vitaforge_draft.c"',
+            f'  "${{CMAKE_SOURCE_DIR}}/{ADDED_CODE}/vitaforge_frames.c")',
+            'target_link_options(game PRIVATE "-Wl,--wrap=sceGxmEndScene")  # see vitaforge_frames.c',
             'target_include_directories(vitaforge_draft PRIVATE "$ENV{VITASDK}/arm-vita-eabi/include/SDL2")',
             "target_compile_options(vitaforge_draft PRIVATE -std=gnu11)",
             f'target_compile_options(game PRIVATE "--include=${{CMAKE_SOURCE_DIR}}/{ADDED_CODE}/vitaforge_draft.h")',
@@ -591,6 +756,21 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
               *[f"  {_in_source(d)}" for d in include_dirs],
               *(['  "$ENV{VITASDK}/arm-vita-eabi/include/SDL2"'] if "sdl2" in wanted else []),
               ")"]
+    forwards = headers.result()
+    if forwards or makes_config:
+        lines += ['set(VFD_HEADERS "${CMAKE_BINARY_DIR}/vitaforge-headers")',
+                  'target_include_directories(game AFTER PRIVATE "${VFD_HEADERS}")']
+    if makes_config:
+        package = {"PACKAGE": name.lower().replace(" ", ""), "PACKAGE_TARNAME": name.lower().replace(" ", ""),
+                   "PACKAGE_NAME": name, "PACKAGE_VERSION": version or "", "VERSION": version or "",
+                   "PACKAGE_STRING": f"{name} {version or ''}".strip(), "PACKAGE_BUGREPORT": "", "PACKAGE_URL": ""}
+        libraries = [PKG_MODULES.get(w, w) for w in wanted]
+        lines += draft_headers.config_h(code, sdk, package, libraries)
+    if forwards:
+        lines += ["# Headers the game asks for by a name that only works on Windows or a Mac, or that come with this draft.",
+                  "# Searched last, so a real header always wins.",
+                  *[f'file(WRITE "${{VFD_HEADERS}}/{name}" "#include \\"{path.replace("{added}", ADDED_CODE)}\\"\\n")'
+                    for name, path in forwards.items()]]
     # Desktop Linux compilers expose GNU functions by default; code written there may rely on it.
     lines += ["target_compile_definitions(game PRIVATE", "  _GNU_SOURCE",
               *[f"  {_quote(k if v is None else f'{k}={v}')}" for k, v in sorted(defines.items()) if k != "_GNU_SOURCE"],
@@ -604,15 +784,53 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
         '  "$<$<COMPILE_LANGUAGE:C>:-Wno-implicit-function-declaration>"',
         ")",
     ]
+    brought: dict[tuple, list[str]] = {}
+    for path in sources:
+        if path.suffix.lower() != ".c":
+            needed = draft_headers.standard_headers(scan.strip_comments(text_of(path)))
+            if needed:
+                brought.setdefault(tuple(needed), []).append(relative(path))
+    if brought:
+        lines += ["# Standard headers these files use without asking for them, as older compilers allowed."]
+        for needed, paths in sorted(brought.items()):
+            lines += ["set_source_files_properties(", *[f"  {_quote(path)}" for path in paths],
+                      '  PROPERTIES COMPILE_OPTIONS "' + ";".join(f"-include;{name}" for name in needed) + '")']
     extra = []
     for library in wanted:
         extra += [name for name in EXTRA_LIBS.get(library, []) if name not in extra]
+    if wanted or plain:
+        lines += ["", "set(missing)"]
+    for library in plain:
+        lines += [f'if(EXISTS "$ENV{{VITASDK}}/arm-vita-eabi/lib/lib{LIBRARY_FILES[library]}.a")',
+                  f"  list(APPEND own_libs -l{LIBRARY_FILES[library]})",
+                  "else()",
+                  f"  list(APPEND missing {packages[library]})",
+                  "endif()"]
     if wanted:
         lines += [
-            "",
             "find_program(PKG_CONFIG pkg-config REQUIRED)",
             'set(ENV{PKG_CONFIG_LIBDIR} "$ENV{VITASDK}/arm-vita-eabi/lib/pkgconfig")',
             'set(ENV{PKG_CONFIG_PATH} "")',
+            "foreach(library " + " ".join(f"{PKG_MODULES[w]}={packages[w]}" for w in wanted) + ")",
+            '  string(REPLACE "=" ";" library "${library}")',
+            "  list(GET library 0 module)",
+            "  list(GET library 1 package)",
+            '  execute_process(COMMAND "${PKG_CONFIG}" --exists ${module} RESULT_VARIABLE absent)',
+            "  if(absent)",
+            "    list(APPEND missing ${package})",
+            "  endif()",
+            "endforeach()",
+        ]
+    if wanted or plain:
+        lines += [
+            "if(missing)",
+            '  list(JOIN missing ", " missing)',
+            '  message(FATAL_ERROR "The game needs libraries that are not in your VitaSDK. Add these packages with '
+            'vdpm, the tool that comes with it: ${missing}.")',
+            "endif()",
+        ]
+    if wanted:
+        lines += [
             f'execute_process(COMMAND "${{PKG_CONFIG}}" --static --libs-only-l {" ".join(PKG_MODULES[w] for w in reversed(wanted))}',
             "  OUTPUT_VARIABLE libs OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)",
             'separate_arguments(libs UNIX_COMMAND "${libs}")',
@@ -628,8 +846,8 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
         "target_link_libraries(game PRIVATE",
         *(["  SDL2main"] if "sdl2" in wanted else []),
         '  "-Wl,--start-group"', *(["  vitaforge_draft"] if helps else []),
-        *(["  ${libs}"] if wanted else []),
-        *(["  SceCtrl_stub"] if helps else []), "  SceLibKernel_stub m", '  "-Wl,--end-group"',
+        *(["  ${libs}"] if wanted else []), *(["  ${own_libs}"] if plain else []),
+        *(["  SceCtrl_stub SceGxm_stub"] if helps else []), "  SceLibKernel_stub m", '  "-Wl,--end-group"',
         ")",
         "",
         "vita_create_self(game.self game)",
@@ -640,10 +858,11 @@ def draft(source: str | Path, limits: Limits | None = None, name: str | None = N
         f'if(IS_DIRECTORY "${{CMAKE_SOURCE_DIR}}/{ADDED_DATA}")',
         f'  list(APPEND added_data FILE "${{CMAKE_SOURCE_DIR}}/{ADDED_DATA}" data)',
         "endif()",
-        f"vita_create_vpk(game.vpk {title_id} game.self VERSION 01.00 NAME {_quote(name)}",
+        *PICTURE_LINES,
+        f"vita_create_vpk(game.vpk {title_id} game.self VERSION 01.00 NAME {_quote(shown)}",
         *[f"  FILE {_in_source(relative(p))} {_quote(target)}" for p, target in data_dirs.items()],
         "  ${added_data}",
         ")",
     ]
-    return {"cmake": "\n".join(lines) + "\n", "files": added_files, "title_id": title_id, "name": name, "notes": notes,
+    return {"cmake": "\n".join(lines) + "\n", "files": added_files, "title_id": title_id, "name": shown, "notes": notes,
             "sources": len(sources)}

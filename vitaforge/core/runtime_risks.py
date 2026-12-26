@@ -53,10 +53,12 @@ _CALL_RULES = {
     ),
 }
 _KEYS_ONLY = (
-    "Handles keyboard events and no gamepad buttons. These screens cannot be operated on a "
-    "Vita unless buttons are translated to keys.",
-    "Translate pad buttons to the keys the game already handles, or add button handling to each screen.",
+    "Handles keyboard events and no gamepad buttons, so the Vita's buttons only work here if they are translated to keys.",
+    "If the game has no Vita build, Build package does this for you: the D-pad types the arrow keys, Cross types Space "
+    "and so on. Then test each screen, because one made for a mouse needs touch instead. If the game has its own Vita "
+    "build, the buttons must be translated in its code.",
 )
+_PAD_FIX = "Translate pad buttons to the keys the game already handles, or add button handling to each screen."
 # Weaker evidence: real projects often poll the pad in one file and pass it on to the others.
 _PAD_ELSEWHERE = (
     "Gamepad buttons are read in {}, while these files only handle keyboard events. That is fine if pad "
@@ -74,7 +76,8 @@ def check(root: Path, limits: Limits) -> list[dict]:
     for path in sorted(scan.walk(root, set(), limits.max_source_entries)):
         if path.suffix.lower() not in scan.C_EXT:
             continue
-        text = scan.strip_comments(budget.text(path, limits.max_source_file_bytes, errors="replace"))
+        # A file too large or unreadable is passed over here; the source scan is what lists it.
+        text = scan.strip_comments(scan.read(path, budget, limits.max_source_file_bytes, scan.Skipped(root)))
         name = path.relative_to(root).as_posix()
         renderer = renderer or bool(_RENDERER.search(text))
         for rule, (_, patterns, _, _) in _CALL_RULES.items():
@@ -102,7 +105,7 @@ def check(root: Path, limits: Limits) -> list[dict]:
             "severity": "info" if pad_file else "warning", "count": len(keys_only),
             "where": [f"{name}:{line}" for name, line in keys_only[:3]],
             "risk": _PAD_ELSEWHERE.format(pad_file) if pad_file else _KEYS_ONLY[0],
-            "fix": _KEYS_ONLY[1],
+            "fix": _PAD_FIX if pad_file else _KEYS_ONLY[1],
         })
     return risks
 

@@ -177,11 +177,23 @@ class RunTests(unittest.TestCase):
         self.assertEqual([f["severity"] for f in result["findings"] if f["category"] == "The game reported errors"],
                          ["warning"])
 
+    def test_only_a_missing_file_is_said_to_be_harmless(self):
+        seen, _ = drive(FakeSession())
+        for line, harmless in (("failed: Couldn't open gfx/a_0.png: No such file or directory", True),
+                               ("ERROR: Could not open save.conf", True), ("ERROR: controller not found", False),
+                               ("Error: cannot open audio device", False)):
+            log = f"[01:00:00.000] |I| [write_]: *** TTY: {line}\n"
+            said = next(item["message"] for item in result_for(seen, log)["findings"]
+                        if item["category"] == "The game reported errors")
+            self.assertEqual("can be harmless" in said, harmless, said)
+
     def test_blank_and_unchanged_screens_are_warnings(self):
         seen, _ = drive(FakeSession(frames=[(64, 32, bytes(64 * 32 * 3))]))
         categories = [item["category"] for item in result_for(seen)["findings"]]
         self.assertIn("Blank screen", categories)
         self.assertIn("No visible reaction", categories)
+        said = next(item["message"] for item in result_for(seen)["findings"] if item["category"] == "No visible reaction")
+        self.assertIn("only react to touch", said)
 
     def test_a_different_installed_build_is_not_a_pass(self):
         seen, _ = drive(FakeSession())

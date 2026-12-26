@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from vitaforge import forge
+from vitaforge.tests.helpers import icacls, permissions
 from vitaforge.textures import sheets
 from vitaforge.textures.recipe import RecipeError, bundled, load_recipe, parse_recipe
 
@@ -343,6 +344,14 @@ class ConvertTests(unittest.TestCase):
         report = self.convert()
         self.assertEqual(len(report["failed"]), 1)
         self.assertIn("8200x8200", report["failed"][0])
+
+    @unittest.skipUnless(os.name == "nt", "Windows permissions")
+    def test_the_images_have_the_permissions_of_the_folder_they_are_in(self):
+        self.save("a.png", Image.new("RGBA", (16, 16), "red"))
+        icacls(self.root, "/grant", "*S-1-1-0:(OI)(CI)R")
+        self.convert()
+        (self.root / "plain").mkdir()
+        self.assertEqual(permissions(self.root / "out"), permissions(self.root / "plain"))
 
     def test_large_pictures_are_converted_one_at_a_time(self):
         for name in "abcd":

@@ -72,6 +72,50 @@ def _artifact_path(path: str | Path) -> Path:
     return resolved
 
 
+_NAMED_IN_MESSAGE = 20
+
+
+def _files_not_read(not_read: dict, limits: Limits) -> str:
+    """Say which source files were passed over and why, or "" when none were."""
+    total = not_read["files_total"]
+    if not total:
+        return ""
+    reasons: dict[str, list[str]] = {}
+    for item in not_read["files"]:
+        if item["reason"] == "too large":
+            why = f"Larger than the {human_bytes(limits.max_source_file_bytes)} limit for one file"
+            name = f"{item['path']} ({human_bytes(item['bytes'])})"
+        else:
+            why, name = "Could not be opened", item["path"]
+        reasons.setdefault(why, []).append(name)
+    message = (f"{total:,} source file{'s were' if total != 1 else ' was'} not read, so nothing in "
+               f"{'them' if total != 1 else 'it'} is included in these results.")
+    named = 0
+    for why, names in reasons.items():
+        shown = names[:max(0, _NAMED_IN_MESSAGE - named)]
+        named += len(shown)
+        if shown:
+            message += f" {why}: {', '.join(shown)}."
+    if total > named:
+        message += f" {total - named:,} more are not named here."
+    return message
+
+
+def _folders_not_read(not_read: dict) -> str:
+    total = not_read["folders_total"]
+    if not total:
+        return ""
+    reasons: dict[str, list[str]] = {}
+    for item in not_read["folders"][:_NAMED_IN_MESSAGE]:
+        reasons.setdefault(item["reason"], []).append(item["path"])
+    message = "No code was read from these folders."
+    for why, names in reasons.items():
+        message += f" {why[0].upper()}{why[1:]}: {', '.join(names)}."
+    if total > _NAMED_IN_MESSAGE:
+        message += f" {total - _NAMED_IN_MESSAGE:,} more are not named here."
+    return message + " If your game's own code is in one of them, move it out and check again."
+
+
 def inspect_source(path: str | Path, limits: Limits | None = None) -> dict:
     limits = limits or DEFAULT_LIMITS
     root = _artifact_path(path)
@@ -85,6 +129,7 @@ def inspect_source(path: str | Path, limits: Limits | None = None) -> dict:
         max_asset_entries=limits.max_source_asset_entries,
         max_image_bytes=limits.max_source_image_bytes,
         max_read_bytes=limits.max_source_read_bytes,
+        skip_large=True,
     )
     report["vita_runtime_risks"] = runtime_risks.check(root, limits)
     # Ensure the structured payload is valid JSON before it is offered for persistence.
@@ -94,6 +139,10 @@ def inspect_source(path: str | Path, limits: Limits | None = None) -> dict:
         details += "\n\nVita runtime risks (SDL_Renderer):\n" + "\n".join(
             f"  [{risk['id']}] " + runtime_risks.describe(risk).replace("\n", "\n    ")
             for risk in report["vita_runtime_risks"])
+    files_note = _files_not_read(report["not_read"], limits)
+    folders_note = _folders_not_read(report["not_read"])
+    if files_note or folders_note:
+        details += "\n\nNot read:\n" + "\n".join(f"  {note}" for note in (files_note, folders_note) if note)
 
     findings: list[dict] = []
     stop = report.get("stop")
@@ -112,12 +161,21 @@ def inspect_source(path: str | Path, limits: Limits | None = None) -> dict:
             "No immediate blockers were reported by the static source scan. This does not establish that the project will build or run on Vita.",
         ))
 
+    findings += [_finding("info", "Good to know", str(item)) for item in report["notes"]]
+    if files_note:  # after what blocks a port, ahead of the rest: it says how far the rest can be trusted
+        findings.insert(len(_blockers(findings)), _finding("warning", "Source files not read", files_note))
+    if folders_note:
+        findings.append(_finding("info", "Folders not read", folders_note))
+
     project = report.get("project", {})
     languages = ", ".join(f"{name} ({count} files)" for name, count in project.get("languages", {}).items()) or "no recognised source"
     builds = ", ".join(project.get("build_systems", [])) or "none found"
     blocker_count = len(_blockers(findings))
     warning_count = sum(1 for item in findings if item["severity"] == "warning")
     summary = f"{languages} · build: {builds} · {blocker_count} blocker(s), {warning_count} finding(s)"
+    unread = report["not_read"]["files_total"]
+    if unread:
+        summary += f" · {unread:,} file{'s' if unread != 1 else ''} not read"
 
     capabilities = [
         _capability("supported", "Source project inspection",
@@ -130,9 +188,13 @@ def inspect_source(path: str | Path, limits: Limits | None = None) -> dict:
         _capability("unknown", "Runtime and hardware compatibility",
                     "Static heuristics cannot prove that a port will compile, run correctly or behave the same on Vita hardware."),
     ]
+    passed_over = bool(files_note or folders_note)
     limitations = [
         "Static source heuristics only: matches can miss conditional code and generate false positives.",
-        "Scanner limits: up to 40,000 files and 2 MiB per source file; generated/build folders are skipped.",
+        f"Scanner limits: up to 40,000 files; a source file over {human_bytes(limits.max_source_file_bytes)} is "
+        "not read, and generated and build folders are not entered. "
+        + ("The findings list what was left out this time." if passed_over else "Nothing was left out for those reasons this time.")
+        + " Version control folders are never read or listed.",
         "No project code was compiled or executed during this inspection.",
     ]
     return {
@@ -330,6 +392,9 @@ def inspect_executable(path: str | Path, limits: Limits | None = None) -> dict:
     }
 
 
+_HOME_SCREEN_FILES = [name for name in vpk.REQUIRED if name not in ("eboot.bin", "sce_sys/param.sfo")]
+
+
 def _validate_archive(archive: zipfile.ZipFile, archive_size: int, limits: Limits) -> dict:
     entries = archive.infolist()
     if len(entries) > limits.max_archive_entries:
@@ -396,8 +461,19 @@ def inspect_vpk(
     findings: list[dict] = []
     if config_note:
         findings.append(_finding("warning", "Project configuration", config_note))
-    for failure in result.get("fails", []):
-        findings.append(_finding("blocker", "VPK validation", str(failure)))
+    # Without its home screen files a package still runs, so they must not look like a reason that it will not.
+    unpictured = [name for name in _HOME_SCREEN_FILES if f"{name}: missing" in result.get("fails", [])]
+    fails = [str(item) for item in result.get("fails", []) if item not in {f"{name}: missing" for name in unpictured}]
+    for failure in fails:
+        findings.append(_finding("blocker", "VPK validation", failure))
+    if unpictured:
+        findings.append(_finding(
+            "warning", "Home screen pictures",
+            "This package has no home screen pictures." if len(unpictured) == len(_HOME_SCREEN_FILES) else
+            f"This package lacks {len(unpictured)} of its {len(_HOME_SCREEN_FILES)} home screen files: {', '.join(unpictured)}."))
+        findings[-1]["message"] += (
+            " That does not stop the game in the Vita3K emulator. A real Vita may show it without an icon; this has not "
+            "been tried on one. If VitaForge made this package, use Build package again to add them.")
     for warning in result.get("warnings", []):
         findings.append(_finding("warning", "VPK validation", str(warning)))
     if result.get("ok") and not result.get("warnings"):
@@ -408,11 +484,12 @@ def inspect_vpk(
     lines = [
         target.name,
         "Archive CRC passed",
-        "Package checks " + ("passed" if result.get("ok") else "need attention"),
+        "Package checks " + ("need attention" if fails or unpictured else "passed"),
         "Title ID  " + str(sfo.get("TITLE_ID", "unknown")),
         "Executable  " + str(eboot.get("mode", "unknown")),
         "",
-        *["FAIL   " + str(item) for item in result.get("fails", [])],
+        *["FAIL   " + item for item in fails],
+        *[f"WARN   {name}: missing" for name in unpictured],
         *["WARN   " + str(item) for item in result.get("warnings", [])],
         "",
         "A minimal test can run in Vita3K with missing LiveArea files. Physical hardware remains unverified.",
@@ -421,7 +498,7 @@ def inspect_vpk(
     mode = eboot.get("mode") or "unknown"
     summary = (
         f"Title {title_id} · {mode} eboot · {result.get('files', 0)} files · "
-        f"{len(result.get('fails', []))} failure(s), {len(result.get('warnings', []))} warning(s)"
+        f"{len(fails)} failure(s), {len(result.get('warnings', [])) + bool(unpictured)} warning(s)"
     )
     capabilities = [
         _capability(

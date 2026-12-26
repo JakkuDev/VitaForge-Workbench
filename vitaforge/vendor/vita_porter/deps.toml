@@ -5,8 +5,11 @@
 #   build           no package, but it's portable C/C++: compile it into the port
 #   replace         no Vita build: swap for the named replacement behind the platform layer
 #   strip           an online/platform service the Vita port drops (ask at intake)
-#   platform-layer  an OS/console API: reimplemented in platform/vita/
+#   platform-layer  an OS/console API: the port needs its own version of that code
 #   blocker         the port can't proceed without replacing a whole subsystem (say so at intake)
+# bare = the header's name without a folder, as many games write it. It counts as the SDL2 library unless the game
+# only uses another SDL.
+# replacement is shown to beginners after the library's name, so it is a plain sentence.
 # vdpm package list: snapshot of the VitaSDK 2026.08 channel (vdpm search "", 2026-10-07).
 
 [vdpm]
@@ -40,28 +43,32 @@ vdpm = "sdl"
 
 [deps.sdl2_mixer]
 name = "SDL2_mixer"
-includes = ['SDL2/SDL_mixer\.h', '"SDL_mixer\.h"']
+includes = ['SDL2/SDL_mixer\.h']
+bare = "SDL_mixer.h"
 cmake = ["SDL2_mixer"]
 status = "available"
 vdpm = "sdl2_mixer"
 
 [deps.sdl2_image]
 name = "SDL2_image"
-includes = ['SDL2/SDL_image\.h', '"SDL_image\.h"']
+includes = ['SDL2/SDL_image\.h']
+bare = "SDL_image.h"
 cmake = ["SDL2_image"]
 status = "available"
 vdpm = "sdl2_image"
 
 [deps.sdl2_ttf]
 name = "SDL2_ttf"
-includes = ['SDL2/SDL_ttf\.h', '"SDL_ttf\.h"']
+includes = ['SDL2/SDL_ttf\.h']
+bare = "SDL_ttf.h"
 cmake = ["SDL2_ttf"]
 status = "available"
 vdpm = "sdl2_ttf"
 
 [deps.sdl2_net]
 name = "SDL2_net"
-includes = ['SDL2/SDL_net\.h', '"SDL_net\.h"']
+includes = ['SDL2/SDL_net\.h']
+bare = "SDL_net.h"
 cmake = ["SDL2_net"]
 status = "available"
 vdpm = "sdl2_net"
@@ -85,7 +92,7 @@ name = "SDL3_mixer"
 includes = ['SDL3_mixer/']
 cmake = ["SDL3_mixer"]
 status = "build"
-replacement = "no vdpm package: build SDL3_mixer from source against vdpm's sdl3 (+ libvorbis/flac/mpg123), or play audio through SDL3's own audio streams"
+replacement = "build SDL3_mixer from source (it needs libvorbis, flac and mpg123), or play audio through SDL3's own audio streams"
 
 # ---------------------------------------------------------------------------- graphics
 [deps.opengl]
@@ -108,7 +115,7 @@ name = "GLEW"
 includes = ['GL/glew\.h']
 cmake = ["GLEW"]
 status = "replace"
-replacement = "nothing to load on Vita: include vitaGL.h and compile glewInit() out (#ifndef __vita__)"
+replacement = "include vitaGL.h instead, and skip glewInit() on the Vita (#ifndef __vita__)"
 
 [deps.glad]
 name = "glad"
@@ -127,27 +134,27 @@ name = "GLFW"
 includes = ['GLFW/glfw3\.h']
 cmake = ["glfw3", "glfw"]
 status = "replace"
-replacement = "no Vita port: window/context -> vglInit*, input -> SceCtrl/SceTouch (or SDL), behind the platform layer"
+replacement = "It opens the window and reads the keys. Use SDL2 for both instead"
 
 [deps.sfml]
 name = "SFML"
 includes = ['SFML/']
 cmake = ["SFML"]
 status = "replace"
-replacement = "no Vita port: replace window/graphics/audio/input with SDL + vitaGL behind a platform layer"
+replacement = "It handles the window, graphics, sound and controls. Use SDL2, with vitaGL for 3D, instead"
 
 [deps.raylib]
 name = "raylib"
 includes = ['raylib\.h']
 cmake = ["raylib"]
 status = "replace"
-replacement = "no vdpm package: check community Vita forks first, else replace with SDL + vitaGL"
+replacement = "look for a community Vita version first, or replace with SDL + vitaGL"
 
 [deps.bgfx]
 name = "bgfx"
 includes = ['bgfx/bgfx\.h']
 status = "replace"
-replacement = "no Vita renderer: write a GL renderer path for vitaGL"
+replacement = "the drawing code needs a version for OpenGL (vitaGL)"
 
 [deps.vulkan]
 name = "Vulkan"
@@ -166,7 +173,7 @@ replacement = "rewrite the renderer for OpenGL (vitaGL)"
 name = "Direct3D"
 includes = ['d3d(8|9|10|11|12)\.h', 'd3dx9\w*\.h', 'dxgi\.h', 'd3dcompiler\.h']
 status = "blocker"
-replacement = "a GL (vitaGL) renderer behind the platform layer; HLSL shaders -> CG/GLSL"
+replacement = "the Vita has no Direct3D: the drawing code must be rewritten for OpenGL (vitaGL), and any HLSL shaders converted"
 
 # ---------------------------------------------------------------------------- audio
 [deps.openal]
@@ -230,44 +237,44 @@ vdpm = "soloud"
 name = "FMOD"
 includes = ['fmod(_studio)?\.h(pp)?', 'fmod_errors\.h']
 status = "replace"
-replacement = "no homebrew Vita build: SDL_mixer, OpenAL Soft or SoLoud behind the audio layer; banks need converting"
+replacement = "Use SDL2_mixer, OpenAL Soft or SoLoud for sound instead. FMOD sound banks need converting"
 
 [deps.bass]
 name = "BASS"
 includes = ['bass\.h']
 status = "replace"
-replacement = "no Vita build: SDL_mixer / libvorbis / mpg123 behind the audio layer"
+replacement = "Use SDL2_mixer, libvorbis or mpg123 for sound instead"
 
 [deps.wwise]
 name = "Wwise"
 includes = ['AK/SoundEngine/']
 status = "replace"
-replacement = "no homebrew Vita build: decode the banks' streams offline and play them through SDL audio"
+replacement = "decode the banks' streams offline and play them through SDL audio"
 
 [deps.dsound]
 name = "DirectSound / XAudio2 / waveOut"
 includes = ['dsound\.h', 'xaudio2\.h', 'mmsystem\.h']
 status = "platform-layer"
-replacement = "SDL audio (or SceAudio) in platform/vita/"
+replacement = "Use SDL2 for sound instead"
 
 # ---------------------------------------------------------------------------- input / OS
 [deps.dinput]
 name = "DirectInput / XInput"
 includes = ['dinput\.h', 'xinput\.h']
 status = "platform-layer"
-replacement = "SceCtrl / SceTouch / SceMotion (vitaport kit) behind the platform layer"
+replacement = "Use SDL2 to read the Vita's buttons, sticks and touchscreen instead"
 
 [deps.win32]
 name = "Win32 API"
 includes = ['windows\.h', 'winuser\.h', 'shlobj\.h']
 status = "platform-layer"
-replacement = "everything Win32 goes behind the platform layer (window, input, files, time, threads)"
+replacement = "Code that is only for the Windows version can stay as it is. Anything the game needs on every system (window, controls, files, time, threads) needs a version that works on the Vita"
 
 [deps.x11]
 name = "X11"
 includes = ['X11/Xlib\.h']
 status = "platform-layer"
-replacement = "window/input through the platform layer"
+replacement = "Use SDL2 for the window and controls instead"
 
 [deps.qt]
 name = "Qt"
@@ -404,7 +411,7 @@ vdpm = "assimp"
 name = "Lua"
 includes = ['lua\.h', 'lauxlib\.h', 'lua\.hpp']
 status = "build"
-replacement = "plain Lua isn't packaged (luajit is): compile Lua's C sources into the port"
+replacement = "build Lua's own C files as part of the game"
 
 [deps.luajit]
 name = "LuaJIT"
@@ -416,7 +423,7 @@ vdpm = "luajit"
 name = "SQLite"
 includes = ['sqlite3\.h']
 status = "build"
-replacement = "not packaged: compile the amalgamation (sqlite3.c) into the port"
+replacement = "build SQLite's single file, sqlite3.c, as part of the game"
 
 [deps.yaml]
 name = "yaml-cpp"
@@ -436,6 +443,18 @@ name = "tinyxml2 / libxml2 / expat"
 includes = ['tinyxml2\.h', 'libxml/', 'expat\.h']
 status = "available"
 vdpm = "tinyxml2"
+
+[deps.gettext]
+name = "gettext (libintl)"
+includes = ['^libintl\.h$']
+status = "available"
+vdpm = "libintl"
+
+[deps.pango]
+name = "Pango"
+includes = ['^pango/']
+status = "replace"
+replacement = "SDL2_ttf can draw the text instead."
 
 [deps.fmt]
 name = "fmt"
@@ -467,7 +486,7 @@ vdpm = "libtheora"
 name = "Bink video"
 includes = ['bink\.h']
 status = "replace"
-replacement = "no Vita build: re-encode videos the user owns locally (Theora/H.264 via SceAvPlayer) or skip them (ask at intake)"
+replacement = "re-encode videos the user owns locally (Theora/H.264 via SceAvPlayer) or skip them"
 
 # ---------------------------------------------------------------------------- network / services
 [deps.curl]
@@ -493,16 +512,16 @@ vdpm = "enet"
 name = "Steamworks"
 includes = ['steam/steam_api\.h', 'steam_api\.h']
 status = "strip"
-replacement = "no Steam on Vita: compile the Steamworks layer out (achievements, cloud saves, overlay)"
+replacement = "leave the Steam parts out (achievements, cloud saves, overlay)"
 
 [deps.discord]
 name = "Discord RPC / Game SDK"
 includes = ['discord_rpc\.h', 'discord\.h', 'discord_game_sdk\.h']
 status = "strip"
-replacement = "compile it out"
+replacement = "leave it out"
 
 [deps.galaxy]
 name = "GOG Galaxy / Epic Online Services"
 includes = ['galaxy/GalaxyApi\.h', 'eos_sdk\.h']
 status = "strip"
-replacement = "compile it out"
+replacement = "leave it out"

@@ -8,15 +8,20 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 
+from ..ai.accounts import Accounts
+from ..ai.fixer import Fixer
 from ..builder.command import wsl_distribution
-from ..core import ask_ai, emulator, packaging, port_draft
+from ..core import ask_ai, controls, emulator, packaging, port_draft, removal
+from ..core.ai_changes import AiChanges
 from ..core.projects import (
     Project,
     ProjectChanged,
     ProjectError,
     ProjectStore,
     Workspace,
+    can_reach,
     default_config_dir,
+    describe_error,
     suggest_folder_name,
     validate_project_name,
 )
@@ -25,7 +30,11 @@ from ..core.reports import render_markdown, render_text
 from ..core.service import InspectionService, artifact_metadata
 from ..emu import vita3k_win32
 from .inspection_job import BuildJob, EmulatorJob, InspectionJob
-from .ask_ai import AskAiDialog
+from .ask_ai import ConnectDialog
+from .chat import MEANS, WHY, Chat
+from .controls import ControlsDialog
+from .fix_ai import FixDialog
+from .remove import RemoveDialog
 from . import theme as T
 from .pages import FILE_NAMES, Pages, title_of
 from .widgets import make_button, show_dialog
@@ -54,6 +63,8 @@ class VitaForgeApp(Pages):
         self._later: str | None = None
         self._reveal_project = True  # scroll the list to the open project when it is next drawn
         self._test_steps = emulator.DEFAULT_STEPS
+        self.accounts = Accounts()
+        self._after_build = None  # called once with (result, log, problem) when a build ends
         self._question_dialog: tk.Toplevel | None = None
         self._question_asked: int | None = None
 
@@ -63,6 +74,8 @@ class VitaForgeApp(Pages):
         self.root.configure(bg=T.BG)
         self._load_initial_project()
         self._build_shell()
+        self.chat = Chat(self)
+        self.chat.open_project()
         self._refresh()
 
     # ------------------------------------------------------------------ keeping the window up to date
@@ -96,6 +109,10 @@ class VitaForgeApp(Pages):
     def _switch_tab(self, tab: str) -> None:
         self.current_tab = tab
         self._show()
+        if tab == "chat" and self.project:
+            self.chat.entry.focus_set()
+        elif self.root.focus_get() in (self.chat.entry, self.chat.talk):
+            self.scene.focus_set()
 
     def _set_busy(self, busy: bool, message: str | None = None) -> None:
         self.busy, self._canceling = busy, False
@@ -140,6 +157,7 @@ class VitaForgeApp(Pages):
         self.project = project
         self._reveal_project = True
         self.current_tab = "overview"
+        self.chat.open_project()
         self.selected_report = project.reports[-1]["id"] if project.reports else None
         for area in ("page", "history"):
             self.scene.offsets.pop(area, None)
@@ -185,6 +203,77 @@ class VitaForgeApp(Pages):
         folder = filedialog.askdirectory(parent=self.root, title="Open VitaForge project folder")
         if folder:
             self._open_project_path(Path(folder))
+
+    def _open_listed(self, item: dict) -> None:
+        """Open a project from the list. One that cannot be opened can at least be taken off it."""
+        folder = Path(item["path"])
+        if self.busy:
+            self._open_project_path(folder)  # says why not
+            return
+        try:
+            project = self.store.open(folder)
+        except ProjectError as exc:
+            self._ask_to_remove(item["name"], folder, None, str(exc))
+            return
+        self._activate_project(project, f"Opened project: {project.name}")
+
+    def _remove_project(self) -> None:
+        if self.busy or not self.project:
+            return
+        shown = self.project
+        try:
+            project = self.store.open(shown.root)
+            if project.id != shown.id:
+                raise ProjectChanged("Another project is now in this folder.")
+        except ProjectError as exc:
+            self._ask_to_remove(shown.name, shown.root, None, str(exc))
+            return
+        self._ask_to_remove(project.name, project.root, project)
+
+    def _ask_to_remove(self, name: str, folder: Path, project: Project | None, problem: str = "") -> None:
+        """`project` is None if it cannot be opened, for the reason in `problem`. Its files are then left alone."""
+        going, game = None, None
+        if project:
+            game = next((Path(project.artifacts[kind]["path"]) for kind in ("source", "executable")
+                         if kind in project.artifacts), None)
+            try:
+                if removal.has_recycle_bin(folder):
+                    going = removal.plan(project)
+                else:
+                    problem = ("Its files stay where they are: VitaForge only deletes files it can put in the Windows "
+                               "Recycle Bin, and this folder's drive has none. You can delete the folder yourself.")
+            except ProjectError as exc:
+                problem = str(exc)
+            if going and not going.going:
+                going, problem = None, "Its files stay where they are."
+        elif not can_reach(folder):
+            problem = ("Its folder can't be found, so there are no files to delete. If it is on a drive that is not "
+                       "connected, you can cancel, connect the drive and open the project again.")
+        else:
+            problem = f"The project can't be opened, so its files stay where they are. {problem}"
+
+        def forget(files_went: bool) -> None:
+            try:
+                self.workspace.forget(folder)
+            except (OSError, ProjectError) as exc:
+                messagebox.showerror("Could not remove the project", describe_error(exc), parent=self.root)
+                self._refresh()
+                return
+            if self.project and self.project.root == folder:
+                self.selected_report, self.current_tab, self._reveal_project = None, "overview", True
+                for area in ("page", "history"):
+                    self.scene.offsets.pop(area, None)
+                self._load_initial_project()
+                self.chat.open_project()
+            if files_went:
+                self.chat.forget(folder)
+            self.status = f"Removed {name}. " + ("Its files are in the Recycle Bin." if files_went
+                                                 else "No files were deleted.")
+            self._refresh()
+
+        self._remove_dialog = RemoveDialog(
+            self.root, name, folder, going, problem, game,
+            lambda window: removal.remove_files(self.store, going, window), forget, self._refresh)
 
     def _reload_project(self) -> bool:
         """Read this project again, because another window may have changed it."""
@@ -285,17 +374,58 @@ class VitaForgeApp(Pages):
             self.scene.areas["history"].reveal(self.scene.targets[f"history:{self.selected_report}"])
 
     def _open_ask_ai(self, report: str | None = None) -> None:
+        """The chat, about a result if there is one."""
+        if not self.project:
+            return
+        report = report or (self.selected_report if self.current_tab == "inspections" else None)
+        in_log = report and self.chat.ask_about(report, WHY if self._failed_result(report) else MEANS)
+        self._switch_tab("chat")
+        if in_log:
+            self.chat.show_log(report)
+
+    def _failed_result(self, report: str) -> bool:
+        result = self._load(report)
+        return isinstance(result, dict) and bool(ask_ai.failed_run(result))
+
+    def _can_fix(self, result: object) -> bool:
+        """Whether an AI may try to fix this: the latest build, if it failed in the code of the source folder."""
+        return (isinstance(result, dict) and result.get("id") == self._failed and self._usable("source")
+                and ask_ai.failed_run(result) == "package-build"
+                and result["data"].get("outcome", {}).get("stage") != "setup"
+                and result["artifact"]["path"] == self.project.artifacts["source"]["path"])
+
+    def _open_fix(self, report: str | None = None) -> None:
+        """The window in which an AI tries to fix the failed build `report`."""
         report = report or self.selected_report
-        if not self.project or not report:
+        if self.busy or not self.project or not report or not self._attachment_is_current("source"):
             return
         try:
             result = self.store.load_result(self.project, report)
-            folder = self.store.report_paths(self.project, report)["result_json"].parent
-            prompt = ask_ai.build_prompt(result, ask_ai.read_log(folder, ask_ai.failed_run(result)))
-        except ProjectError as exc:
-            messagebox.showerror("Could not write the question", str(exc), parent=self.root)
+            if not self._can_fix(result):
+                return
+            changes = AiChanges(self.project.root, Path(self.project.artifacts["source"]["path"]))
+            fixer = Fixer(changes, result, ask_ai.read_log(self._report_folder(report), "package-build"),
+                          self.chat.now.answers.advice(report))
+        except (ProjectError, OSError) as exc:
+            messagebox.showerror("Could not start", str(exc), parent=self.root)
             return
-        self._ask_ai_dialog = AskAiDialog(self.root, prompt, make_button, self._set_status)
+        self._fix_dialog = FixDialog(self, self.accounts, changes, fixer, self.project.state_dir / "ai-fixes" / f"{report}.txt")
+
+    def _open_ai_changes(self) -> None:
+        if self.busy or not self.project or "source" not in self.project.artifacts:
+            return
+        try:
+            changes = AiChanges(self.project.root, Path(self.project.artifacts["source"]["path"]))
+        except ProjectError as exc:
+            messagebox.showerror("Could not read the changes", str(exc), parent=self.root)
+            return
+        self._fix_dialog = FixDialog(self, self.accounts, changes, None)
+
+    def _report_folder(self, report: str) -> Path:
+        return self.store.report_paths(self.project, report)["result_json"].parent
+
+    def _open_ai_settings(self) -> None:
+        self._connect_dialog = ConnectDialog(self.root, self.accounts, self._refresh)
 
     @staticmethod
     def _run_type(result: dict) -> str:
@@ -555,6 +685,8 @@ class VitaForgeApp(Pages):
         try:
             distribution = wsl_distribution([source, project.root]) if os.name == "nt" else None
             plan = self._build_plan(project, source)
+            if changes := AiChanges(project.root, source):
+                plan += f" It includes an AI's changes to {changes.in_words()}."
         except (OSError, ValueError) as exc:
             messagebox.showerror("Cannot build", str(exc), parent=self.root)
             return
@@ -586,22 +718,58 @@ class VitaForgeApp(Pages):
         buttons.pack(fill="x")
         make_button(buttons, "Build", start, kind="primary").pack(side="right")
         make_button(buttons, "Cancel", dialog.destroy).pack(side="right", padx=(0, 8))
+        settings = self._control_settings(project, source)
+        if settings:
+            make_button(buttons, "Change controls", lambda: self._open_controls(dialog, settings, source.name),
+                        kind="ghost").pack(side="left")
         self._build_dialog = dialog
         dialog.bind("<Escape>", lambda _event: dialog.destroy())
         show_dialog(dialog, self.root)
         dialog.grab_set()
 
-    def _start_build(self, project: Project, source: Path) -> None:
-        if self.busy:
+    @staticmethod
+    def _control_settings(project: Project, source: Path) -> Path | None:
+        """The settings file of this source's draft, if it has controls to change."""
+        kept = project.root / port_draft.draft_folder(source)
+        settings = kept / port_draft.ADDED_SETTINGS
+        try:
+            code = (kept / port_draft.ADDED_CODE / "vitaforge_draft.c").read_text(encoding="utf-8")
+            return settings if controls.can_change(code, settings.read_text(encoding="utf-8")) else None
+        except (OSError, ValueError):
+            return None
+
+    def _open_controls(self, dialog: tk.Toplevel, settings: Path, game: str) -> None:
+        def saved(changed: bool) -> None:
+            if changed:
+                self._set_status("Controls saved. Build the package to use them.")
+
+        try:
+            self._controls = ControlsDialog(dialog, settings, game, saved)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Cannot change the controls", str(exc), parent=dialog)
             return
+        self._controls.window.bind("<Destroy>", lambda event: event.widget is self._controls.window
+                                   and dialog.winfo_exists() and dialog.grab_set(), add="+")
+
+    def _start_build(self, project: Project, source: Path, then=None) -> bool:
+        """`then` is called once with (result, log, problem) when the build ends, unless VitaForge is closing."""
+        if self.busy:
+            return False
         try:
             self._job = BuildJob(project.root, source)
         except (OSError, ValueError) as exc:
             messagebox.showerror("Could not start the build", str(exc), parent=self.root)
-            return
+            return False
+        self._after_build = then
         self._cancel_text = "Cancel build"
         self._set_busy(True, "Starting the build…")
         self.root.after(80, lambda: self._poll_task(project))
+        return True
+
+    def _build_ended(self, result: dict | None, log: str = "", problem: str = "") -> None:
+        then, self._after_build = self._after_build, None
+        if then:
+            then(result, log, problem)
 
     def _show_install_question(self) -> None:
         """Ask about an install VitaForge cannot judge, without stopping it being watched; take the question
@@ -687,6 +855,7 @@ class VitaForgeApp(Pages):
                 return
             self._show_install_question()
             self._set_busy(False, str(exc))
+            self._build_ended(None, problem=str(exc))
             return
         if result is None:
             self._show_install_question()
@@ -717,10 +886,12 @@ class VitaForgeApp(Pages):
             if build and build.package_path:
                 message += f" The package that was built is still in {build.package_path}."
             self._explain_change("Result not saved", message)
+            self._build_ended(None, problem=message)
             return
         except (ProjectError, OSError) as exc:
             self._set_busy(False, "The result could not be saved.")
             messagebox.showerror("Result not saved", str(exc), parent=self.root)
+            self._build_ended(None, problem=str(exc))
             return
         not_added = None
         if build and build.package_path:
@@ -730,13 +901,15 @@ class VitaForgeApp(Pages):
                 not_added = exc
         self._set_busy(False)
         self.selected_report = result["id"]
-        self.current_tab = "inspections"
+        if self.current_tab != "chat":  # someone may be writing there
+            self.current_tab = "inspections"
         self._set_status(f"{title_of(result)} of {result['artifact']['name']} is finished and saved.")
         self._refresh()
         if not_added:
             messagebox.showerror("Package not added", f"The build worked and its result is saved, but the package could "
                                  f"not be added to the project: {not_added}\n\nAdd it with Choose .vpk. It is in "
                                  f"{build.package_path}.", parent=self.root)
+        self._build_ended(result, (files or {}).get("vita-build.log", b"").decode("utf-8", "replace"))
 
 
 def run() -> None:

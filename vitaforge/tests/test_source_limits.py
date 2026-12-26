@@ -71,7 +71,10 @@ class SourceLimitTests(unittest.TestCase):
         self.assert_limit(max_source_image_bytes=32)
 
     def test_source_file_limit(self):
-        self.assert_limit(max_source_file_bytes=10)
+        # A file over the limit for one file is passed over and listed; it no longer stops the check.
+        result = run_inspection("source", self.source, Limits(max_source_file_bytes=10))
+        self.assertEqual(result["status"], "complete", result)
+        self.assertGreater(result["data"]["not_read"]["files_total"], 0)
 
     def test_source_entry_limit(self):
         self.assert_limit(max_source_entries=1)

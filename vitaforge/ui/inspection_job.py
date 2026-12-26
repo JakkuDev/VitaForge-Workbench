@@ -11,6 +11,7 @@ from pathlib import Path
 from time import monotonic
 
 from ..builder.command import SCRIPT, build_command, linux_path, wsl_distribution
+from ..core.ai_changes import AiChanges
 from ..core.emulator import (ANSWER_FILE, FINISHING, INSTALL_FILE, START_TIMEOUT_SECONDS, STOP_FILE,
                              awake_clock)
 from ..core.job_folder import JobFolder
@@ -211,6 +212,7 @@ class BuildJob(_AskedToStop):
     CANCEL_GRACE_SECONDS = 15
 
     def __init__(self, project_root: Path, source: Path, timeout: float = 125 * 60):
+        self.changes = AiChanges(project_root, source)
         self.project_root, self.source = Path(project_root), Path(source)
         self.files: dict[str, bytes] = {}
         self.package_path: str | None = None
@@ -231,6 +233,8 @@ class BuildJob(_AskedToStop):
             "source": convert(self.source), "out": convert(self.output.parent),
             "overlay": convert(overlay) if overlay.is_dir() else None, "draft": not has_build_file,
             "draft_folder": folder,
+            "changes": convert(self.changes.files) if self.changes.was else None,
+            "build_additions": self.changes.build_additions(),
         }), encoding="utf-8")
         return build_command(request, windows, paths=[self.source, overlay])
 

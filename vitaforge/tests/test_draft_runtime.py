@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from vitaforge.core import port_draft
+from vitaforge.core import controls, port_draft
 
 STAND_INS = Path(__file__).resolve().parent / "draft_runtime"
 GCC = shutil.which("gcc") if os.name != "nt" else None
@@ -28,10 +28,19 @@ class DraftRuntimeTests(unittest.TestCase):
         if built.returncode:
             raise AssertionError(built.stderr)
 
-    def run_scenario(self, name, screen=True, controls=True, settings=None):
+    def test_a_frame_still_being_drawn_is_not_overwritten(self):
+        harness = self.root / "frames"
+        built = subprocess.run(
+            [GCC, "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{STAND_INS}", str(STAND_INS / "frames_harness.c"),
+             str(port_draft.RUNTIME / "vitaforge_frames.c"), "-o", str(harness)], capture_output=True, text=True)
+        self.assertEqual(built.returncode, 0, built.stderr)
+        ran = subprocess.run([str(harness)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(ran.returncode, 0, ran.stdout)
+
+    def run_scenario(self, name, screen=True, controls=True, settings=None, layout=controls.KEYBOARD):
         folder = self.root / f"{name}-{screen}-{controls}"
         folder.mkdir(exist_ok=True)
-        (folder / "settings.txt").write_bytes((settings or port_draft.settings_text(screen, controls)).encode())
+        (folder / "settings.txt").write_bytes((settings or port_draft.settings_text(screen, controls, layout=layout)).encode())
         ran = subprocess.run([str(self.harness), name], cwd=folder, capture_output=True, text=True, timeout=30)
         self.assertEqual(ran.returncode, 0, f"{name}: {ran.stdout}{ran.stderr}")
 
@@ -74,6 +83,15 @@ class DraftRuntimeTests(unittest.TestCase):
 
     def test_buttons_and_stick_type_keys(self):
         self.run_scenario("keys")
+
+    def test_a_stick_moves_a_pointer_and_buttons_click(self):
+        self.run_scenario("pointer-moves", layout=controls.MOUSE)
+
+    def test_the_pointer_gives_way_to_a_finger_and_comes_back(self):
+        self.run_scenario("pointer-touch", layout=controls.MOUSE)
+
+    def test_touch_clicks_unless_turned_off(self):
+        self.run_scenario("touch-off", settings="controls = keys\ntouch = off\n")
 
     def test_a_beginners_changes_are_read(self):
         # Saved by Notepad: a byte-order mark and Windows line ends.

@@ -6,6 +6,7 @@ this file also gives them what a widget has: pointer and keyboard handling, a di
 """
 from __future__ import annotations
 
+import bisect
 import re
 import tkinter as tk
 from contextlib import contextmanager
@@ -209,6 +210,25 @@ class Scene(tk.Canvas):
                 current = ""
             current += part
         return "\n".join([*lines, current])
+
+    def wrap(self, text: str, spec: tuple, width: float) -> list[str]:
+        """The lines `text` takes up at `width`. A word that is too long for a line is broken."""
+        lines = []
+        for paragraph in text.split("\n"):
+            current = ""
+            for word in re.findall(r"\s*\S+", paragraph):
+                if current and self.width_of(current + word, spec) > width:
+                    lines.append(current)
+                    current, word = "", word.lstrip()
+                most = max(1, int(width))  # letters that can fit, so that a very long word is not measured whole
+                while len(word) > 1 and self.width_of(word[:most + 1], spec) > width:
+                    fits = max(1, bisect.bisect_right(range(1, min(len(word), most) + 1), width,
+                                                      key=lambda n, word=word: self.width_of(word[:n], spec)))
+                    lines.append(word[:fits])
+                    word = word[fits:]
+                current += word
+            lines.append(current)
+        return lines
 
     def shorten(self, text: str, spec: tuple, width: float) -> str:
         text = " ".join(text.split())

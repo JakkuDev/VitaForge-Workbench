@@ -407,7 +407,9 @@ def build_result(artifact: dict, package: dict, steps: list[tuple], seen: dict, 
         finding("warning", "Blank screen", "Every screenshot was a single colour.")
     if any(shot["unchanged_after_input"] for shot in shots):
         finding("warning", "No visible reaction",
-                "At least one screenshot was identical to the one before although a button was pressed in between.")
+                "At least one screenshot was identical to the one before although a button was pressed in between. This "
+                "can be normal: some screens only react to touch, which this test does not try, or to other buttons. "
+                "To check, start the game in Vita3K and click in its window, which counts as touch.")
     if seen["not_responding"]:
         finding("warning", "Not responding", "Windows reported the emulator window as not responding.")
     unimplemented = len(_UNIMPLEMENTED.findall(log))
@@ -418,8 +420,12 @@ def build_result(artifact: dict, package: dict, steps: list[tuple], seen: dict, 
     errors = list(dict.fromkeys(line for line in printed
                                 if re.search(r"(?i)\b(error|critical|fatal)\b|fail|could not|cannot|not found", line)))
     if errors:
+        missing = any(re.search(r"(?i)no such file|(?=.*[\w-]\.[a-z]\w{1,4}\b).*(?:not found|(?:could not|couldn't|cannot|can't) "
+                                r"(?:find|open|load))", line) for line in errors)
         finding("warning" if verdict == "stayed-up" else "info", "The game reported errors",
-                " | ".join(errors[-4:]) + (f" | and {len(errors) - 4} earlier" if len(errors) > 4 else ""))
+                " | ".join(errors[-4:]) + (f" | and {len(errors) - 4} earlier" if len(errors) > 4 else "")
+                + ("\nA file that was not found can be harmless: games often look for optional files, or for saves that "
+                   "do not exist yet." if missing else ""))
 
     details = [
         f"Emulator:     {environment.get('emulator', '')}",

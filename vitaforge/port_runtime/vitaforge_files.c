@@ -6,6 +6,7 @@
  *
  *   A file written next to the game goes to <own folder>/saved/<the same path>.
  *   A read looks there first, then at the packaged file.
+ *   A packaged folder that the draft put under data/ is also found by the name it has in the game's source.
  *   A packaged file that is deleted or renamed is noted in <own folder>/removed/.
  *
  * A save replaced by renaming over it is set aside first: see "replacing a saved file".
@@ -67,6 +68,10 @@ void __real_rewinddir(DIR *folder);
 void __real_seekdir(DIR *folder, long position);
 long __real_telldir(DIR *folder);
 int __real_dirfd(DIR *folder);
+
+/* Pairs of names, ended by NULL: a folder in the game's source, and where the package has it when that is not
+ * data/<the same name>. A draft that needs any brings its own list in vitaforge_packaged.c. */
+__attribute__((weak)) const char *const vfd_packaged[] = {NULL};
 
 /* ---- where a path points ---- */
 
@@ -133,6 +138,18 @@ static int follow(struct spot *spot, const char *path) {
     return 0;
 }
 
+/* Where the package has rel, when it is not at that path itself. A PC game opens gfx/a.png beside its program;
+ * the draft packages that folder as data/gfx. */
+static int packaged_elsewhere(char *out, const char *rel, struct stat *status) {
+    char moved[VFD_PATH];
+    for (const char *const *pair = vfd_packaged; *pair; pair += 2) {
+        const char *rest = under(rel, pair[0]);
+        if (rest && !join(moved, pair[1], rest) && !join(out, VFD_PACKAGE_ROOT, moved) && !__real_stat(out, status))
+            return 1;
+    }
+    return !join(moved, "data", rel) && !join(out, VFD_PACKAGE_ROOT, moved) && !__real_stat(out, status);
+}
+
 static void locate(const char *path, struct spot *spot) {
     spot->kind = OUTSIDE;
     spot->rel[0] = 0;
@@ -163,6 +180,16 @@ static void locate(const char *path, struct spot *spot) {
     } else if (moved) { /* the given path does not lead to the packaged file, so use its full path */
         if (join(spot->built, VFD_PACKAGE_ROOT, spot->rel)) spot->kind = TOO_LONG;
         else spot->source = spot->built;
+    }
+    if (spot->kind == INSIDE && *spot->rel) {
+        char other[VFD_PATH];
+        struct stat status;
+        int reason = errno;
+        if (__real_stat(spot->source, &status) && packaged_elsewhere(other, spot->rel, &status)) {
+            memcpy(spot->built, other, sizeof other);
+            spot->source = spot->built;
+        }
+        errno = reason;
     }
 }
 
@@ -336,7 +363,7 @@ static int change_case(const char *source, const char *target) {
 
 static int in_package(const char *rel, struct stat *status) {
     char path[VFD_PATH];
-    return !join(path, VFD_PACKAGE_ROOT, rel) && !__real_stat(path, status);
+    return (!join(path, VFD_PACKAGE_ROOT, rel) && !__real_stat(path, status)) || packaged_elsewhere(path, rel, status);
 }
 
 enum { NOWHERE, IN_SAVED, IN_PACKAGE };
@@ -927,6 +954,11 @@ char *__wrap_SDL_GetPrefPath(const char *organisation, const char *application) 
     return SDL_strdup(path);
 }
 #endif
+
+const char *vfd_home(void) {
+    make_parents(VFD_OWN_ROOT "/home/");
+    return VFD_OWN_ROOT "/home";
+}
 
 /* ---- VitaForge's own messages ---- */
 

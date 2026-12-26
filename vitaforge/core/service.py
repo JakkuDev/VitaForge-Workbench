@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import uuid
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -140,9 +140,12 @@ class InspectionService:
             if any(len(text.encode("utf-8")) > min(self.limits.max_report_bytes, self.store.limits.max_report_bytes) for text in payloads.values()):
                 raise ProjectError("Inspection report exceeds the local report size limit.")
             project.reports_dir.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(
-                    prefix=".pending-", dir=project.reports_dir, ignore_cleanup_errors=True) as temporary:
-                staged = Path(temporary) / report_id
+            # Not tempfile: on Windows its folders are closed to all but their owner and administrators, and a result
+            # keeps that when it is moved into place. Saved as administrator, it could not be opened without.
+            pending = project.reports_dir / f".pending-{uuid.uuid4().hex}"
+            pending.mkdir()
+            try:
+                staged = pending / report_id
                 staged.mkdir()
                 for name, text in payloads.items():
                     atomic_write_text(staged / name, text)
@@ -158,9 +161,11 @@ class InspectionService:
                     try:
                         self.store.add_report(fresh, entry)
                     except BaseException:
-                        # Return only this newly created snapshot to the owned temporary directory.
+                        # Return only this newly created snapshot to the pending folder.
                         when_free(lambda: report_dir.rename(staged))
                         raise
+            finally:
+                shutil.rmtree(pending, ignore_errors=True)
         except OSError as exc:
             raise ProjectError(f"Could not save the inspection snapshot: {exc}") from exc
         project.meta = fresh.meta

@@ -13,7 +13,7 @@ import os
 import re
 import shutil
 import struct
-import tempfile
+import uuid
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -445,12 +445,13 @@ def convert_folder(root: Path, output: Path, recipe: Recipe, progress=lambda don
         raise ConvertError("None of the images could be read. " + failed[0])
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix=".vitaforge-images-", dir=output.parent))
+    # Not tempfile, whose folders are private: the output would stay that way when it is moved into place.
+    work = output.parent / f".vitaforge-images-{uuid.uuid4().hex}"
+    work.mkdir()
     try:
         report = _write(work, results, recipe, notes, failed, excluded)
         if output.exists():
             output.rmdir()
-        work.chmod(0o755)   # mkdtemp makes private folders
         work.rename(output)
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)

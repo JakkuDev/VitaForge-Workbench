@@ -214,7 +214,7 @@ class DraftTests(unittest.TestCase):
                                           "tool/b.c": "int main(void) { return 0; }\n"})
         draft = port_draft.draft(source)
         self.assertNotIn('"tool/b.c"', draft["cmake"])
-        self.assertIn("Several files define main()", " ".join(draft["notes"]))
+        self.assertIn("several files define main()", " ".join(draft["notes"]))
         with self.assertRaisesRegex(ProjectError, "No C or C\\+\\+"):
             port_draft.draft(make(self.root / "empty", {"readme.txt": "x"}))
 
@@ -414,16 +414,16 @@ class DraftScreenAndButtonTests(unittest.TestCase):
     def test_a_window_and_keyboard_game_gets_both_with_beginner_defaults(self):
         draft = self.draft(SDL_GAME)
         self.assertEqual(sorted(draft["files"]), [f"{ADDED}/{name}" for name in (
-            "settings.txt", "vitaforge_draft.c", "vitaforge_draft.h", "vitaforge_files.c", "vitaforge_files.h",
-            "vitaforge_heap.c")])
+            "settings.txt", "vitaforge_args.c", "vitaforge_draft.c", "vitaforge_draft.h", "vitaforge_files.c",
+            "vitaforge_files.h", "vitaforge_frames.c", "vitaforge_frames.h", "vitaforge_heap.c", "vitaforge_unix.c")])
         values = self.settings(draft)
         self.assertEqual((values["screen"], values["controls"]), ("fit", "keys"))
         self.assertEqual({k: values[k] for k in ("up", "stick left", "cross", "circle", "start")},
                          {"up": "Up", "stick left": "Left", "cross": "Space", "circle": "Escape", "start": "Return"})
         cmake = draft["cmake"]
         # The added code is its own library, so the header that renames SDL calls reaches only the game.
-        self.assertIn(f"add_library(vitaforge_draft STATIC \"${{CMAKE_SOURCE_DIR}}/{ADDED}/vitaforge_draft.c\")",
-                      cmake)
+        self.assertIn(f"add_library(vitaforge_draft STATIC \"${{CMAKE_SOURCE_DIR}}/{ADDED}/vitaforge_draft.c\"\n"
+                      f"  \"${{CMAKE_SOURCE_DIR}}/{ADDED}/vitaforge_frames.c\")", cmake)
         self.assertIn(f"\"--include=${{CMAKE_SOURCE_DIR}}/{ADDED}/vitaforge_draft.h\"", cmake)
         self.assertIn(f"{ADDED}/settings.txt\" vitaforge-settings.txt", cmake)
         notes = draft["notes"]

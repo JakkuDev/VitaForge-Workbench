@@ -6,6 +6,7 @@ typedef unsigned char Uint8;
 typedef unsigned int Uint32;
 typedef enum { SDL_FALSE = 0, SDL_TRUE = 1 } SDL_bool;
 typedef int SDL_Scancode;
+typedef long long SDL_TouchID;
 #define SDL_NUM_SCANCODES 512
 #define SDL_SCANCODE_UNKNOWN 0
 #define SDL_SCANCODE_P 19
@@ -45,7 +46,7 @@ typedef union SDL_Event {
     Uint32 type;
     struct { Uint32 type; int x, y, xrel, yrel; } motion;
     struct { Uint32 type; int x, y; } button;
-    struct { Uint32 type; float x, y, dx, dy; } tfinger;
+    struct { Uint32 type; SDL_TouchID touchId; float x, y, dx, dy; } tfinger;
 } SDL_Event;
 typedef int (SDLCALL *SDL_EventFilter)(void *userdata, SDL_Event *event);
 
@@ -64,6 +65,7 @@ int SDL_SetRenderTarget(SDL_Renderer *renderer, SDL_Texture *texture);
 SDL_Texture *SDL_GetRenderTarget(SDL_Renderer *renderer);
 int SDL_RenderClear(SDL_Renderer *renderer);
 int SDL_RenderCopy(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rect *source, const SDL_Rect *target);
+int SDL_RenderFillRects(SDL_Renderer *renderer, const SDL_Rect *rects, int count);
 void SDL_RenderPresent(SDL_Renderer *renderer);
 int SDL_SetRenderDrawColor(SDL_Renderer *renderer, Uint8 r, Uint8 g, Uint8 b, Uint8 a);
 int SDL_GetRenderDrawColor(SDL_Renderer *renderer, Uint8 *r, Uint8 *g, Uint8 *b, Uint8 *a);
@@ -77,6 +79,20 @@ void SDL_RenderGetScale(SDL_Renderer *renderer, float *x, float *y);
 int SDL_RenderSetLogicalSize(SDL_Renderer *renderer, int w, int h);
 void SDL_RenderGetLogicalSize(SDL_Renderer *renderer, int *w, int *h);
 Uint32 SDL_GetMouseState(int *x, int *y);
+#define SDL_BUTTON_LEFT 1
+#define SDL_BUTTON_MIDDLE 2
+#define SDL_BUTTON_RIGHT 3
+typedef enum { SDL_MOUSEWHEEL_NORMAL, SDL_MOUSEWHEEL_FLIPPED } SDL_MouseWheelDirection;
+#define SDL_QUERY -1
+#define SDL_ENABLE 1
+int SDL_ShowCursor(int toggle);
+typedef struct SDL_Cursor SDL_Cursor;
+SDL_Cursor *SDL_CreateCursor(const Uint8 *data, const Uint8 *mask, int w, int h, int hot_x, int hot_y);
+void SDL_SetCursor(SDL_Cursor *cursor);
+SDL_Window *SDL_GetKeyboardFocus(void);
+#define SDL_HINT_VITA_TOUCH_MOUSE_DEVICE "SDL_HINT_VITA_TOUCH_MOUSE_DEVICE"
+typedef enum { SDL_HINT_DEFAULT, SDL_HINT_NORMAL, SDL_HINT_OVERRIDE } SDL_HintPriority;
+SDL_bool SDL_SetHintWithPriority(const char *name, const char *value, SDL_HintPriority priority);
 int SDL_PollEvent(SDL_Event *event);
 int SDL_WaitEvent(SDL_Event *event);
 int SDL_WaitEventTimeout(SDL_Event *event, int timeout);

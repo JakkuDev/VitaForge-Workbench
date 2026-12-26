@@ -2,9 +2,21 @@
 
 This roadmap follows measured compatibility and published test results. It does not promise support for any particular Windows game. VitaForge remains experimental, and emulator results do not show that something works on a physical Vita.
 
+## 0.8.0 preview
+
+This preview improves drafted builds and their controls, and adds experimental features for using your own AI:
+
+- home screen pictures, and more of what PC games expect, filled in by the draft
+- buttons, touch and a pointer that suit the game, with a **Change controls** window
+- a fix for garbled pictures when a drafted game changes screens
+- an AI chat with your own AI about your game and its results, and letting it try to fix a build in a copy of the code
+- removing a project
+
+The [release notes](RELEASE-0.8.0-PREVIEW.md) list what was tested and the known problems.
+
 ## 0.7.1 preview
 
-This preview gives the desktop app a clearer window, adds **Copy for AI** for failed builds and tests, and fixes the faults found while testing 0.7.0. The [release notes](RELEASE-0.7.1-PREVIEW.md) list what was tested and the known problems.
+This preview gave the desktop app a clearer window, added **Copy for AI** for failed builds and tests, and fixed the faults found while testing 0.7.0. See its [release notes](RELEASE-0.7.1-PREVIEW.md).
 
 ## 0.7.0 preview
 
@@ -30,6 +42,8 @@ They were done by separate AI sessions that did not write the code. No outside p
 | Original desktop app (P0.1): projects, inspection, history and exports | Four faults found and fixed. Smaller ones are in the release notes |
 | Build package, drafted builds, Test in emulator, screen and button help | Reviewed, with the faults left for later in the release notes |
 | The new window, Copy for AI and the fixes in 0.7.1 | Reviewed. The small faults that the review found are fixed. |
+| Better drafted builds, controls and checks in 0.8.0 | Read by a different AI model, whose findings a separate session checked. The faults that mattered are fixed |
+| Connecting an AI and Try to fix it in 0.8.0 | Reviewed in the same way, and given a security review. Real ChatGPT, OpenAI and Claude answers are untested |
 | Image converter | Reviewed. Its output has not been tried in Vita3K or on a Vita |
 
 The core's code has not changed since 0.6.1-rc2. Reviews by other people are welcome.
@@ -38,13 +52,13 @@ The core's code has not changed since 0.6.1-rc2. Reviews by other people are wel
 
 ### Desktop workbench
 
-- Add home screen (LiveArea) art and OpenGL support to drafted builds.
-- Do more of what Gigalomania needed by hand: point out missing libraries, handle `sdl.h` and `SDL.h` being different names, and tell the game where its data is.
+- Try real ChatGPT, OpenAI and Claude answers.
+- Add OpenGL support to drafted builds.
+- Add mouse look and typed text to the controls of drafted games.
 - Find out why the drafted LBreakoutHD crashes after starting.
 - Close the known gaps in drafted save folders: settings containing `..` or a list of folders, folder names with spaces, and an incomplete list of paths written into a game's code.
 - Try more games, including one that uses SDL's GameController support.
-
-- Make inspection more complete: say which folders it did not read as code, skip and list a file that is too large instead of stopping, and stop treating `/*` inside quoted text as a comment.
+- Make inspection more complete: stop treating `/*` inside quoted text as a comment.
 
 ### Hardware
 

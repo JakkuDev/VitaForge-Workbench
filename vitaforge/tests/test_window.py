@@ -212,7 +212,7 @@ class WindowTests(unittest.TestCase):
         targets = app.scene.targets
         self.assertEqual([(targets[name].text, targets[name].enabled) for name in ("check", "build", "test", "help")],
                          [("Needs a file", False), ("Needs source", False), ("Needs a .vpk", False),
-                          ("Nothing failed", False)])
+                          ("Open AI chat", True)])
         with mock.patch.object(app, "_attach") as attach:
             for kind in ("source", "executable", "vpk"):
                 app._draw()
@@ -241,13 +241,16 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(app._build_dialog.winfo_exists())
         app._build_dialog.destroy()
         self.press(app, "help")
-        self.assertIn("GL/glew.h", app._ask_ai_dialog.text.get("1.0", "end"))
-        app._ask_ai_dialog.window.destroy()
+        self.assertEqual(app.current_tab, "chat")
+        self.press(app, "sent")
+        self.assertIn("GL/glew.h", app.chat._sent_box.get("1.0", "end"))
+        app.chat._sent_window.destroy()
+        self.press(app, "tab:overview")
         app.scene.areas["page"].scroll_to(10_000)
         self.press(app, "see")
         self.assertEqual(app.current_tab, "inspections")
         self.press(app, "ask")
-        app._ask_ai_dialog.window.destroy()
+        self.assertEqual(app.current_tab, "chat")
         self.press(app, "tab:overview")
         self.assertEqual(app.current_tab, "overview")
 
@@ -289,7 +292,7 @@ class WindowTests(unittest.TestCase):
         app = self.open_window()
         self.assertNotIn("cancel", app.scene.targets)
         app._set_busy(True, "Working")
-        reading = ("tab:", "project:", "history:", "see", "save", "cancel")
+        reading = ("tab:", "project:", "history:", "see", "save", "cancel", "help", "ask")
         for tab in ("overview", "inspections"):
             app._switch_tab(tab)
             for name, target in app.scene.targets.items():
@@ -307,7 +310,8 @@ class WindowTests(unittest.TestCase):
         InspectionService(self.store).save_snapshot(self.project, self.failed_build())
         app = self.open_window()
         app.scene.focus_force()
-        for tab, there, elsewhere in (("overview", "build", "ask"), ("inspections", "ask", "build")):
+        for tab, there, elsewhere in (("overview", "build", "ask"), ("inspections", "ask", "build"),
+                                     ("chat", "sent", "ask")):
             app._switch_tab(tab)
             reached, left = [], app.scene.enter_from(1)
             while app.scene.focused not in reached and len(reached) < 50:
@@ -321,7 +325,7 @@ class WindowTests(unittest.TestCase):
             self.assertIn(there, reached)
             self.assertNotIn(elsewhere, app.scene.targets)
         with mock.patch.object(app, "_open_ask_ai") as opened:
-            app._draw()
+            app._switch_tab("inspections")
             app.scene.focus_on("ask")
             app.scene.event_generate("<Return>")
             opened.assert_called_once_with()
@@ -342,11 +346,12 @@ class WindowTests(unittest.TestCase):
             return app.root.winfo_children() + app.scene.winfo_children()
         before = widgets()
         for move in (lambda: app._switch_tab("inspections"), lambda: app._open_project_path(other.root),
-                     lambda: app._switch_tab("inspections"), lambda: app._switch_tab("overview")):
+                     lambda: app._switch_tab("inspections"), lambda: app._switch_tab("chat"), lambda: app._open_project_path(self.project.root),
+                     lambda: app._switch_tab("chat"), lambda: app._switch_tab("overview")):
             move()
             app.root.update()
             self.assertEqual(widgets(), before)
-        self.assertEqual(before, [app.scene, app._report_text])
+        self.assertEqual(before, [app.scene, app._report_text, app.chat.talk, app.chat.entry])
 
     def test_files_that_move_are_noticed(self):
         app = self.open_window()
@@ -360,7 +365,7 @@ class WindowTests(unittest.TestCase):
         InspectionService(self.store).save_snapshot(self.project, self.failed_build())
         app = self.open_window()
         scene = app.scene
-        for tab in ("overview", "inspections"):
+        for tab in ("overview", "inspections", "chat"):
             app._switch_tab(tab)
             boxes = []
             for item in scene.find_withtag("text"):
@@ -372,7 +377,7 @@ class WindowTests(unittest.TestCase):
             for index, (one, words) in enumerate(boxes):
                 for other, more in boxes[index + 1:]:
                     clear = one[2] <= other[0] + 2 or other[2] <= one[0] + 2 or one[3] <= other[1] + 1 or other[3] <= one[1] + 1
-                    self.assertTrue(clear or scene.areas and "0.7.1" in words + more, (words, more))
+                    self.assertTrue(clear or scene.areas and "0.8.0" in words + more, (words, more))
             for target in scene.targets.values():
                 if target.kind != "row":
                     self.assertLessEqual(scene.width_of(target.text, ("Segoe UI", 10, "bold")), target.home[2] - target.home[0])

@@ -24,6 +24,8 @@ int vfd_RenderSetLogicalSize(SDL_Renderer *, int, int);
 void vfd_RenderGetLogicalSize(SDL_Renderer *, int *, int *);
 Uint32 vfd_GetMouseState(int *, int *);
 int vfd_PollEvent(SDL_Event *);
+SDL_Cursor *vfd_CreateCursor(const Uint8 *, const Uint8 *, int, int, int, int);
+void vfd_SetCursor(SDL_Cursor *);
 int vfd_WaitEventTimeout(SDL_Event *, int);
 void vfd_PumpEvents(void);
 int vfd_NumJoysticks(void);
@@ -149,7 +151,20 @@ int SDL_RenderCopy(SDL_Renderer *r, SDL_Texture *t, const SDL_Rect *source, cons
     copy.texture = t; copy.target = r->target; copy.to = pixels; copy.viewport = viewport;
     return 0;
 }
+static SDL_Rect arrow;
+static int arrows;
+int SDL_RenderFillRects(SDL_Renderer *r, const SDL_Rect *rects, int count) {
+    CHECK(!r->target && count > 0);
+    if (r->color[0] == 0) { arrow = rects[0]; arrows++; }
+    return 0;
+}
 void SDL_RenderPresent(SDL_Renderer *r) { (void)r; presented++; }
+/* vitaforge_frames.c has its own harness. Here, only that it is told about each frame. */
+static int watched, frames_told;
+void vfd_frames_start(void) { watched = 1; }
+void vfd_frame_shown(void) {
+    if (!watched || ++frames_told != presented) { printf("a frame was shown without being reported\n"); exit(1); }
+}
 int SDL_SetRenderDrawColor(SDL_Renderer *r, Uint8 a, Uint8 b, Uint8 c, Uint8 d) {
     r->color[0] = a; r->color[1] = b; r->color[2] = c; r->color[3] = d; return 0;
 }
@@ -233,7 +248,7 @@ static void touch(int screen_x, int screen_y) {
     mouse_x = wx = wx < 0 ? 0 : wx >= window.w ? window.w - 1 : wx;
     mouse_y = wy = wy < 0 ? 0 : wy >= window.h ? window.h - 1 : wy;
     memset(&finger, 0, sizeof finger);
-    finger.tfinger.type = SDL_FINGERDOWN; finger.tfinger.x = x; finger.tfinger.y = y;
+    finger.tfinger.type = SDL_FINGERDOWN; finger.tfinger.touchId = 1; finger.tfinger.x = x; finger.tfinger.y = y;
     memset(&pointer, 0, sizeof pointer);
     pointer.motion.type = SDL_MOUSEMOTION; pointer.motion.x = wx; pointer.motion.y = wy;
     dispatch(&finger);
@@ -278,13 +293,54 @@ int SDL_SendKeyboardKey(Uint8 state, SDL_Scancode code) {
     return 1;
 }
 
+/* Its functions for a mouse. The mouse is kept as SDL keeps it, and watchers see the event. */
+static char mouse_sent[512];
+static SDL_Event motion;
+static int cursor = SDL_ENABLE;
+int SDL_SendMouseMotion(SDL_Window *w, Uint32 mouse, int relative, int x, int y) {
+    CHECK(w == &window && mouse == 0 && !relative && x >= 0 && y >= 0 && x < w->w && y < w->h);
+    if (x == mouse_x && y == mouse_y) return 0;
+    memset(&motion, 0, sizeof motion);
+    motion.motion.type = SDL_MOUSEMOTION; motion.motion.x = mouse_x = x; motion.motion.y = mouse_y = y;
+    dispatch(&motion);
+    return 1;
+}
+int SDL_SendMouseButton(SDL_Window *w, Uint32 mouse, Uint8 state, Uint8 button) {
+    size_t used = strlen(mouse_sent);
+    CHECK(w == &window && mouse == 0);
+    snprintf(mouse_sent + used, sizeof mouse_sent - used, "%c%d ", state ? '+' : '-', button);
+    return 1;
+}
+int SDL_SendMouseWheel(SDL_Window *w, Uint32 mouse, float x, float y, SDL_MouseWheelDirection direction) {
+    size_t used = strlen(mouse_sent);
+    CHECK(w == &window && mouse == 0 && x == 0 && direction == SDL_MOUSEWHEEL_NORMAL);
+    snprintf(mouse_sent + used, sizeof mouse_sent - used, "wheel%+d ", (int)y);
+    return 1;
+}
+int SDL_ShowCursor(int toggle) { int was = cursor; if (toggle >= 0) cursor = toggle; return was; }
+SDL_Cursor *SDL_CreateCursor(const Uint8 *data, const Uint8 *mask, int w, int h, int x, int y) {
+    static char cursors[8];
+    static int count;
+    (void)data; (void)mask; (void)w; (void)h; (void)x; (void)y;
+    return (SDL_Cursor *)&cursors[count++];
+}
+void SDL_SetCursor(SDL_Cursor *c) { (void)c; }
+SDL_Window *SDL_GetKeyboardFocus(void) { return &window; }
+static int touch_clicks;
+SDL_bool SDL_SetHintWithPriority(const char *name, const char *value, SDL_HintPriority priority) {
+    CHECK(!strcmp(name, SDL_HINT_VITA_TOUCH_MOUSE_DEVICE) && !strcmp(value, "0") && priority == SDL_HINT_DEFAULT);
+    touch_clicks = 1;
+    return SDL_TRUE;
+}
+
 static unsigned int buttons;
-static int stick_x = 128, stick_y = 128;
+static int stick_x = 128, stick_y = 128, right_x = 128, right_y = 128;
 int sceCtrlSetSamplingMode(int mode) { (void)mode; return 0; }
 int sceCtrlPeekBufferPositive(int port, SceCtrlData *data, int count) {
     (void)port; (void)count;
     memset(data, 0, sizeof *data);
     data->buttons = buttons; data->lx = stick_x; data->ly = stick_y;
+    data->rx = right_x; data->ry = right_y;
     return 1;
 }
 
@@ -293,11 +349,21 @@ static SDL_Renderer *start(int w, int h) {
     window.w = w; window.h = h;
     return vfd_CreateRenderer(&window, -1, 0);
 }
+static int near_to(int v, int low, int high) { return v >= low - 1 && v <= high + 1; }
+static int mouse(int *x, int *y) { vfd_GetMouseState(x, y); return *x; }
 static int is_rect(SDL_Rect r, int x, int y, int w, int h) {
     if (r.x == x && r.y == y && r.w == w && r.h == h) return 1;
     printf("rect {%d, %d, %d, %d}\n", r.x, r.y, r.w, r.h);
     return 0;
 }
+static const char *clicked(void) {
+    static char copied[512];
+    mouse_sent[0] = 0;
+    vfd_PumpEvents();
+    strcpy(copied, mouse_sent);
+    return copied;
+}
+static void hold(int ms) { for (; ms > 0; ms -= 20) { ticks += 20; vfd_PumpEvents(); } }
 static const char *sent(void) {
     static char copied[512];
     keys_sent[0] = 0;
@@ -513,8 +579,89 @@ int main(int argc, char **argv) {
     } else if (!strcmp(scenario, "no-controls")) {
         buttons = SCE_CTRL_CROSS;
         CHECK(!strcmp(sent(), "") && pumps == 1);
+        CHECK(touch_clicks);                                             /* touch is a setting of its own */
         CHECK(vfd_NumJoysticks() == 1 && vfd_JoystickOpen(0) != NULL);
         CHECK(vfd_GameControllerOpen(0) != NULL && vfd_IsGameController(0));
+    } else if (!strcmp(scenario, "pointer-moves")) {
+        SDL_Renderer *r = start(480, 640);                               /* shown at 408x544, from 276 */
+        int x, y;
+        vfd_PumpEvents();
+        CHECK(near_to(mouse(&x, &y), 240, 240) && near_to(y, 320, 320));                         /* starts in the middle, and shows */
+        vfd_RenderPresent(r);
+        CHECK(arrows == 1 && arrow.x == 480 && arrow.y == 272);
+        stick_x = 255;
+        hold(100);
+        CHECK(motion.motion.x > 250 && motion.motion.x < 270);           /* starts slowly */
+        hold(200);
+        CHECK(motion.motion.x > 300 && motion.motion.x < 400 && near_to(motion.motion.y, 320, 320));
+        hold(2000);
+        CHECK(motion.motion.x >= 477 && motion.motion.x <= 479);         /* stops at the picture's edge */
+        vfd_RenderPresent(r);
+        CHECK(arrow.x == 683);
+        stick_x = 140;                                                   /* a stick that rests off centre */
+        x = mouse_x;
+        hold(1000);
+        CHECK(mouse_x == x);
+        stick_x = 128; stick_y = 60;                                     /* a light push is slower */
+        hold(100);
+        CHECK(motion.motion.y < 320 && motion.motion.y > 310);
+        stick_y = 128;
+        CHECK(!strcmp(sent(), ""));                                      /* and none of it types keys */
+        buttons = SCE_CTRL_CROSS;
+        CHECK(!strcmp(clicked(), "+1 "));
+        CHECK(!strcmp(clicked(), ""));
+        buttons = SCE_CTRL_CIRCLE;
+        CHECK(!strcmp(clicked(), "-1 +3 ") );
+        buttons = SCE_CTRL_SQUARE;
+        CHECK(!strcmp(clicked(), "-3 +2 "));
+        buttons = SCE_CTRL_LTRIGGER;
+        CHECK(!strcmp(clicked(), "-2 wheel-1 "));
+        CHECK(!strcmp(clicked(), ""));
+        buttons = 0;
+        CHECK(!strcmp(clicked(), ""));                                   /* letting go of the wheel is nothing */
+        CHECK(!strcmp(sent(), ""));
+        cursor = 0;                                                      /* the game draws its own */
+        arrows = 0;
+        vfd_RenderPresent(r);
+        CHECK(arrows == 0);
+        cursor = 1;                                                      /* or hides it with a blank cursor */
+        const Uint8 nothing[2] = {0, 0}, dot[2] = {1, 1};
+        SDL_Cursor *blank = vfd_CreateCursor(nothing, nothing, 8, 2, 0, 0), *cross = vfd_CreateCursor(dot, dot, 8, 2, 0, 0);
+        vfd_SetCursor(blank);
+        vfd_RenderPresent(r);
+        CHECK(arrows == 0);
+        vfd_SetCursor(cross);
+        vfd_RenderPresent(r);
+        CHECK(arrows == 1);
+    } else if (!strcmp(scenario, "pointer-touch")) {
+        SDL_Renderer *r = start(960, 544);
+        CHECK(touch_clicks && r->target);                                /* a stand-in, to draw the pointer over */
+        hold(20);
+        vfd_RenderPresent(r);
+        CHECK(arrows == 1 && is_rect(copy.to, 0, 0, 960, 544));
+        touch(100, 50);
+        hold(100);                                                       /* a waiting game: shown again without it */
+        CHECK(arrows == 1 && presented == 2 && mouse_x == 100 && mouse_y == 50);
+        buttons = SCE_CTRL_CROSS;                                        /* clicks where the finger was, and shows */
+        CHECK(!strcmp(clicked(), "+1 ") && mouse_x == 100);
+        hold(100);
+        CHECK(arrows == 2 && presented == 3 && arrow.x == 100 && arrow.y == 50);
+        hold(500);
+        CHECK(presented == 3);                                           /* nothing moved, nothing shown */
+        stick_y = 255;
+        hold(200);
+        CHECK(presented > 3 && arrow.x == 100 && arrow.y > 60);
+        vfd_DestroyRenderer(r);
+        r = start(960, 544);
+        int before = presented;
+        hold(200);
+        CHECK(presented == before);                                      /* the new picture is not drawn yet */
+        vfd_RenderPresent(r);
+        hold(200);
+        CHECK(presented > before + 1);
+    } else if (!strcmp(scenario, "touch-off")) {
+        start(640, 400);
+        CHECK(!touch_clicks);
     } else {
         printf("unknown scenario\n");
         return 2;

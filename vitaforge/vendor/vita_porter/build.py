@@ -70,6 +70,17 @@ def parse_errors(log: str, limit: int = 10) -> tuple[list[dict], int, int]:
             msg = d.get("msg", "").strip()
             if rx.pattern.startswith("^CMake Error") and not msg and i + 1 < len(lines):
                 msg = lines[i + 1].strip()
+            if rx.pattern.startswith("^CMake Error") and re.fullmatch(r"\(\w+\):", msg):
+                # "CMake Error at file:3 (message):" is followed by the message itself, indented and wrapped.
+                told = []
+                for following in lines[i + 1:i + 12]:
+                    if following.strip() and not following.startswith("  "):
+                        break
+                    if following.strip():
+                        told.append(following.strip())
+                    elif told:
+                        break
+                msg = " ".join(told) or msg
             sig = (d.get("file"), d.get("line"), msg)
             if sig in seen:
                 break

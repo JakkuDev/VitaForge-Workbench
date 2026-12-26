@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -114,12 +115,26 @@ class InspectionTests(unittest.TestCase):
         check.assert_called_once()
         self.assertIs(validate.call_args.args[0], check.call_args.args[0])
 
-    def test_vpk_reports_missing_files_as_blockers(self):
+    def test_a_vpk_without_home_screen_pictures_still_runs_so_that_is_one_warning(self):
         package = make_vpk(self.root / "incomplete.vpk", valid_livearea=False)
         result = run_inspection("vpk", package)
-        self.assertEqual(result["status"], "complete")
-        self.assertTrue(result["blockers"])
-        self.assertTrue(any("missing" in item for item in result["blockers"]))
+        self.assertEqual((result["status"], result["blockers"]), ("complete", []))
+        about = [item for item in result["findings"] if item["category"] == "Home screen pictures"]
+        self.assertEqual([item["severity"] for item in about], ["warning"])
+        self.assertIn("does not stop the game", about[0]["message"])
+        self.assertFalse([item for item in result["findings"] if "missing" in item["message"]])
+        self.assertIn("0 failure(s)", result["summary"])
+
+    def test_a_vpk_without_what_it_needs_to_start_is_blocked(self):
+        whole = make_vpk(self.root / "whole.vpk")
+        for number, gone in enumerate(("eboot.bin", "sce_sys/param.sfo")):
+            package = self.root / f"without-{number}.vpk"
+            with zipfile.ZipFile(whole) as old, zipfile.ZipFile(package, "w") as new:
+                for name in old.namelist():
+                    if name != gone:
+                        new.writestr(name, old.read(name))
+            blockers = run_inspection("vpk", package)["blockers"]
+            self.assertTrue(any(f"{gone}: missing" in item for item in blockers), blockers)
 
     def test_vpk_progress_cross_check_uses_project_config(self):
         project_dir = self.root / "proj"

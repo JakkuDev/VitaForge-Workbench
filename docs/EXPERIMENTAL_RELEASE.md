@@ -22,7 +22,27 @@ Copy this list for each release and tick what applies to the exact version being
 - [ ] Install and run that exact VPK in Vita3K. Record title ID, emulator version, package hash and screen result.
 - [ ] Confirm third-party notices, including the VitaSDK sample code linked into it.
 
+## 0.8.0 preview
+
+A source-only release, so it contains no Vita packages. The [release notes](RELEASE-0.8.0-PREVIEW.md) hold the results.
+
+| Check | State |
+|---|---|
+| Review of the new features | Done by separate AI sessions. Fixes made after a review were not all reviewed again |
+| Security review of the AI features | Done by a separate AI session. It found two faults, which are fixed, and passed the later changes |
+| Core suites | Not run again: the core is unchanged since 0.7.0 |
+| Desktop suite, Linux and Windows | 522 tests run on each, none failed. The Windows run was on GitHub's test machine |
+| Build package on Windows | Passed during development, with Gigalomania and PipeWalker. Not repeated on the final version |
+| Test in emulator on Windows | Passed during development. Not repeated on the final version |
+| ChatGPT, OpenAI and Claude answers | Not tested |
+| Clean Windows PC setup | Not tried yet |
+| Privacy and file check on the final copy | Done |
+| Physical Vita | Not tested |
+
 ## 0.7.1 preview
+
+Released on 24 December 2026, source only.
+
 
 A source-only release, so it contains no Vita packages. The [release notes](RELEASE-0.7.1-PREVIEW.md) hold the results.
 

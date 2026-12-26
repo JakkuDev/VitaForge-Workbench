@@ -1,6 +1,6 @@
 # VitaForge project status
 
-This page covers the core translator. For the desktop app, see the [0.7.1 preview release notes](docs/RELEASE-0.7.1-PREVIEW.md). The core's code is the same in 0.7.1 preview as in v0.6.1-rc2.
+This page covers the core translator. For the desktop app, see the [0.8.0 preview release notes](docs/RELEASE-0.8.0-PREVIEW.md). The core's code is the same in 0.8.0 preview as in v0.6.1-rc2.
 
 ## Independent review of v0.6.1
 

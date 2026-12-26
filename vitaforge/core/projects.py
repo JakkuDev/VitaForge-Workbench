@@ -90,13 +90,13 @@ def _read_limited_text(path: Path, max_bytes: int, what: str) -> str:
         raise ProjectError(f"Could not read {what}: {exc}") from exc
 
 
-def atomic_write_text(path: Path, text: str) -> None:
+def atomic_write_text(path: Path, text: str, encoding: str = "utf-8") -> None:
     """Write in the destination directory, then replace so readers never see half a file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     tmp = Path(temporary)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+        with os.fdopen(fd, "w", encoding=encoding, newline="\n") as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
@@ -243,8 +243,11 @@ class ProjectStore:
 
     def open(self, folder: str | Path) -> Project:
         root = Path(folder).expanduser().resolve()
-        if not root.is_dir():
-            raise ProjectError("That folder does not exist.")
+        try:
+            if not root.is_dir():
+                raise ProjectError("That folder does not exist.")
+        except OSError as exc:
+            raise ProjectError(f"Could not open the project folder: {exc}") from exc
         manifest_path = root / STATE_DIR_NAME / MANIFEST_NAME
         try:
             # Read at once: is_file() can say no while another window is replacing the file.
@@ -338,8 +341,14 @@ class ProjectStore:
         return self.read_snapshot(path, report_id)
 
     def read_snapshot(self, path: Path, report_id: str) -> dict:
-        if not path.is_file():
-            raise ProjectError("The saved inspection result is missing.")
+        try:
+            if not path.is_file():
+                raise ProjectError("The saved inspection result is missing.")
+        except PermissionError as exc:
+            raise ProjectError("VitaForge is not allowed to open this saved result. It is in a folder that your "
+                               f"account cannot read: {path.parent}") from exc
+        except OSError as exc:
+            raise ProjectError(f"Could not read the saved inspection result: {exc}") from exc
         text = _read_limited_text(path, self.limits.max_report_bytes, "inspection result")
         try:
             result = json.loads(text, parse_float=_finite_number, parse_constant=_finite_number)
@@ -458,6 +467,15 @@ class Workspace:
         else:
             recent[place] = opened
         self._save(data)
+
+    def forget(self, path: str | Path) -> None:
+        """Take a project off the list. Its folder, which may be gone, is not touched."""
+        with saving():
+            data = self._load(must_read=True)
+            key = self._key(path)
+            data["recent"] = [item for item in data["recent"]
+                              if item["path"] != str(path) and self._key(item["path"]) != key]
+            self._save(data)
 
     def entries(self) -> list[dict]:
         out = []

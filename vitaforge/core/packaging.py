@@ -5,18 +5,55 @@ import re
 import uuid
 from datetime import datetime, timezone
 
+from .port_draft import NOTE_TOPICS, scan
 from .projects import utc_now
 
 VERDICTS = {"built": "Built", "failed": "Build failed"}
 
 
-def _hint(errors: list[dict]) -> str | None:
+def _library(header: str) -> dict | None:
+    """What VitaForge knows about the library a header belongs to."""
+    name = header.rsplit("/", 1)[-1].lower()
+    for library in scan.deps_table()["deps"].values():
+        if name == library.get("bare", "").lower() or any(re.search(rx, header) for rx in library.get("includes", [])):
+            return library
+    return None
+
+
+def _hint(errors: list[dict], kept: str | None = None) -> str | None:
+    """What a missing header means. kept: the project's folder for this source's draft, when a draft was built."""
     for error in errors:
         missing = re.search(r"([\w./+-]+\.(?:h|hpp|hh)): No such file or directory", error.get("message", ""))
-        if missing:
-            return (f"The compiler could not find {missing.group(1)}. It may be a library that is not in your "
-                    "VitaSDK, or a file missing from this folder. VitaForge does not install anything.")
+        if not missing:
+            continue
+        header = missing.group(1)
+        library = _library(header)
+        if library and library["status"] == "available" and library.get("vdpm"):
+            return (f"The compiler could not find {header}, which belongs to {library['name']}. VitaSDK offers it as the "
+                    f"package {library['vdpm']}. VitaForge does not install anything.")
+        if library and library["status"] in scan.PLAIN_STATUS:
+            return (f"The compiler could not find {header}. It belongs to {library['name']}, which "
+                    f"{scan.PLAIN_STATUS[library['status']]}, so that part of the game needs changing.")
+        text = (f"The compiler could not find {header}. It may be a library that is not in your "
+                "VitaSDK, or a file missing from this folder. VitaForge does not install anything.")
+        if kept and ".." not in header.split("/") and not header.startswith("/"):
+            text += (f" Some downloads leave out a library the game needs. If you have it, put its files in this project's "
+                     f"{kept} folder so that {kept}/{header} exists, delete {kept}/CMakeLists.txt and build again.")
+        return text
     return None
+
+
+def _draft_notes(notes: list[str], built: bool) -> list[tuple[str, str, str]]:
+    """The draft's notes as (severity, heading, text): one entry for each subject, what needs checking first."""
+    texts: dict[str, list[str]] = {topic: [] for topic in NOTE_TOPICS}
+    for note in notes:
+        topic, _, text = note.partition(": ")
+        if topic not in NOTE_TOPICS:
+            topic, text = "Draft note", note
+        texts.setdefault(topic, []).append(text[:1].upper() + text[1:])
+    if built:
+        del texts["If the build stopped"]
+    return [(NOTE_TOPICS.get(topic, "info"), topic, "\n".join(said)) for topic, said in texts.items() if said]
 
 
 def describe_error(error: dict) -> str:
@@ -44,10 +81,17 @@ def build_result(artifact: dict, outcome: dict, package_path: str | None) -> dic
                 f"The source had no Vita build, so VitaForge wrote one in {kept}/CMakeLists.txt "
                 f"({draft['sources']} source files, title ID {draft['title_id']}). The game's code is unchanged: "
                 "check the controls, file paths and screen layout.")
-        for note in draft.get("notes", [])[:8]:
-            finding("info", "Draft note", note)
+        for entry in _draft_notes(draft.get("notes", []), verdict == "built"):
+            finding(*entry)
     elif outcome.get("overlay"):  # an earlier draft, possibly edited since
         finding("info", "Draft Vita build", f"Built with the files in this project's {kept} folder.")
+    if outcome.get("ai_changes") or outcome.get("ai_build_settings"):
+        finding("warning", "AI changes",
+                f"Built with an AI's changes ({(outcome.get('ai_changes') or {}).get('files', 0)} changed files), which "
+                "nobody has checked. The game's own files are as they were. See AI changes, in Tools, shows them and "
+                "can undo them.")
+    for note in outcome.get("home_screen", [])[:5]:
+        finding("info", "Home screen", note)
     if outcome.get("shared_paths"):
         finding("warning", "Draft can reach other files",
                 f"{kept}/CMakeLists.txt names {', '.join(outcome['shared_paths'])}, outside this draft's own folder. "
@@ -65,7 +109,7 @@ def build_result(artifact: dict, outcome: dict, package_path: str | None) -> dic
     else:
         for error in errors[:5] or [{"message": f"The build failed during {outcome['stage']}. Read vita-build.log."}]:
             finding("blocker", "Build error", describe_error(error))
-        hint = _hint(errors)
+        hint = _hint(errors, kept if draft or outcome.get("overlay") else None)
         if hint:
             finding("info", "Likely cause", hint)
     for note in outcome.get("notes", [])[:5]:

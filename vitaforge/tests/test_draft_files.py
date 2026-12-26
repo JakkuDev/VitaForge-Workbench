@@ -290,8 +290,10 @@ class DraftContentsTests(unittest.TestCase):
 
     def test_every_draft_gets_saves_and_memory(self):
         draft = self.draft(PLAIN_GAME)
-        self.assertEqual(sorted(draft["files"]), [f"{ADDED}/settings.txt", f"{ADDED}/vitaforge_files.c",
-                                                  f"{ADDED}/vitaforge_files.h", f"{ADDED}/vitaforge_heap.c"])
+        self.assertEqual(sorted(draft["files"]), [f"{ADDED}/settings.txt", f"{ADDED}/vitaforge_args.c",
+                                                  f"{ADDED}/vitaforge_files.c",
+                                                  f"{ADDED}/vitaforge_files.h", f"{ADDED}/vitaforge_heap.c",
+                                                  f"{ADDED}/vitaforge_unix.c"])
         cmake, settings = draft["cmake"], draft["files"][f"{ADDED}/settings.txt"]
         _, folder = port_draft.draft_ids("game", "ab" * 32)
         self.assertIn(f'VFD_OWN_ROOT=\\"ux0:data/{folder}\\"', cmake)
@@ -301,7 +303,7 @@ class DraftContentsTests(unittest.TestCase):
         self.assertIn("\nmemory = 192\n", settings)
         self.assertNotIn("screen =", settings)
         notes = draft["notes"][:8]  # the report shows only the first few
-        saves = next(note for note in notes if note.startswith("Saves"))
+        saves = " ".join(note for note in notes if note.startswith("Saves and settings:"))
         memory = next(note for note in notes if note.startswith("Memory:"))
         self.assertIn(f"ux0:data/{folder}/saved", saves)
         self.assertIn(f"ux0:data/{folder}/vitaforge-log.txt", saves)

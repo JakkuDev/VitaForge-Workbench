@@ -14,6 +14,8 @@
 #define SDL_RenderSetLogicalSize vfd_RenderSetLogicalSize
 #define SDL_RenderGetLogicalSize vfd_RenderGetLogicalSize
 #define SDL_GetMouseState vfd_GetMouseState
+#define SDL_CreateCursor vfd_CreateCursor
+#define SDL_SetCursor vfd_SetCursor
 #define SDL_PollEvent vfd_PollEvent
 #define SDL_WaitEvent vfd_WaitEvent
 #define SDL_WaitEventTimeout vfd_WaitEventTimeout

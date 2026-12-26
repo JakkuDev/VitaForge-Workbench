@@ -4,7 +4,7 @@ This version makes the desktop app easier to use and fixes the faults found whil
 
 **Nothing in this release has been tested on a physical Vita.** This is an early preview: many games will not build or run without changes to their code.
 
-![The main screen: Check, Build, Test and Get help side by side, with the project's files and latest result below](../vitaforge/docs/images/tools.png)
+![The main screen: Check, Build, Test and Get help side by side, with the project's files and latest result below](https://github.com/JakkuDev/VitaForge-Workbench/raw/v0.7.1-preview/vitaforge/docs/images/tools.png)
 
 ## New
 
@@ -12,7 +12,7 @@ This version makes the desktop app easier to use and fixes the faults found whil
 - **Results that start with the outcome.** Each one opens with how it went, and a failed build or test shows what went wrong above the full report. The three exports are now one **Save report** menu.
 - **Copy for AI.** When a build or test fails, VitaForge writes a question with the error, a few details and a short part of the log. You can read and edit it, then paste it into any AI you use. **VitaForge isn't connected to any AI and sends nothing.**
 
-![A failed build: what went wrong, the Copy for AI button and the full report](../vitaforge/docs/images/failed-build.png)
+![A failed build: what went wrong, the Copy for AI button and the full report](https://github.com/JakkuDev/VitaForge-Workbench/raw/v0.7.1-preview/vitaforge/docs/images/failed-build.png)
 
 Star Hopper is a made-up game with an example build error.
 

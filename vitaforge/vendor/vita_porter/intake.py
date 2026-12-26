@@ -255,31 +255,31 @@ def questions(r: dict, root: Path) -> list[dict]:
     afmt = a.get("audio", {}).get("formats", {}) if a.get("found") else {}
     if aud or afmt:
         exotic = [x["name"] for x in aud if x["name"] in ("FMOD", "BASS", "XAudio2/DirectSound", "waveOut")]
-        ask("Flagged by vita scan", "audio", "Audio: how are sound and music played and stored?",
+        ask("Found in the code", "audio", "Audio: how are sound and music played and stored?",
             ("replace " + ", ".join(exotic) + " with SDL audio/SDL_mixer; " if exotic else "keep the audio code on SDL; ")
             + ("music as OGG (streamed), effects as WAV 22050 Hz mono" if afmt else "formats as they are"),
             f"audio APIs: {', '.join(x['name'] for x in aud) or 'unknown'}; formats: {afmt or 'unknown'}")
     if r["files"]["saves"] or r["files"]["hints"]:
-        ask("Flagged by vita scan", "saves", "Saves and settings?", "ux0:data/<data_folder>/ (default), same file format as the PC version",
+        ask("Found in the code", "saves", "Saves and settings?", "ux0:data/<data_folder>/ (default), same file format as the PC version",
             f"save-like paths in the code: {', '.join(r['files']['saves'][:4]) or 'see file I/O hints'}")
     if r["quit"]:
-        ask("Flagged by vita scan", "quit", "How does the player quit?",
+        ask("Found in the code", "quit", "How does the player quit?",
             "hide the 'Quit/Exit' menu entry (Vita apps are closed from LiveArea), or keep it and exit cleanly with sceKernelExitProcess",
             "the original has a quit path; on the Vita the PS button + closing the app is the norm",
             ["hide Quit", "keep Quit (clean exit)"])
     if r["network"]:
-        ask("Flagged by vita scan", "online", "Online features: " + ", ".join(x["name"] for x in r["network"]) + ". Strip or keep?",
+        ask("Found in the code", "online", "Online features: " + ", ".join(x["name"] for x in r["network"]) + ". Leave out or keep?",
             "strip platform services (Steam, Discord) and online play; keep plain HTTP only if the game can't work without it",
             "PC services have no Vita equivalent; Wi-Fi play needs extra testing", ["strip", "keep (Wi-Fi)"])
     if inp["text_input"]:
-        ask("Flagged by vita scan", "text-input", "The game takes typed text: use the system keyboard (IME dialog)?",
+        ask("Found in the code", "text-input", "The game takes typed text: use the system keyboard (IME dialog)?",
             "yes: open SceImeDialog where the game asks for text", "the Vita has no keyboard")
     if a.get("found") and a.get("videos"):
-        ask("Flagged by vita scan", "videos", f"{len(a['videos'])} video file(s): play, re-encode or skip?",
+        ask("Found in the code", "videos", f"{len(a['videos'])} video file(s): play, re-encode or skip?",
             "re-encode locally to H.264 for SceAvPlayer (from the user's own copy) or skip intro videos", "PC codecs (Bink...) have no Vita decoder")
     langs = [p for p in r["files"]["paths"] if re.search(r"(lang|locale|i18n|\.po$|strings_\w+)", p["path"], re.I)]
     if langs:
-        ask("Flagged by vita scan", "language", "Language selection?", "follow the system language (SCE_SYSTEM_PARAM_ID_LANG) when the game has it, else the game's setting",
+        ask("Found in the code", "language", "Language selection?", "follow the system language (SCE_SYSTEM_PARAM_ID_LANG) when the game has it, else the game's setting",
             "localisation files found: " + ", ".join(p["path"] for p in langs[:3]))
     for i, q in enumerate(Q):
         q["n"] = i + 1

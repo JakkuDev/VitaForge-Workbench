@@ -60,6 +60,7 @@ class RuntimeRiskTests(unittest.TestCase):
     def test_keyboard_only_project_is_a_warning(self):
         found = self.risks(main=RENDERER, menu="void m(SDL_Event e) { if (e.type == SDL_KEYDOWN) next(); }\n")
         self.assertEqual(found["keyboard-only-screens"]["severity"], "warning")
+        self.assertIn("Build package does this for you", found["keyboard-only-screens"]["fix"])
 
     def test_target_creation_sites_come_first(self):
         found = self.risks(
