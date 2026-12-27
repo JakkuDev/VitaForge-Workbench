@@ -22,6 +22,21 @@ Copy this list for each release and tick what applies to the exact version being
 - [ ] Install and run that exact VPK in Vita3K. Record title ID, emulator version, package hash and screen result.
 - [ ] Confirm third-party notices, including the VitaSDK sample code linked into it.
 
+## 0.8.1 preview
+
+A source-only safety and documentation update. The [release notes](RELEASE-0.8.1-PREVIEW.md) hold the results.
+
+| Check | State |
+|---|---|
+| Review of the changes | The fixes were not given a separate review |
+| Core suites | Not run again: the core is unchanged since 0.7.0 |
+| Desktop suite, Linux and Windows | 527 tests run on each, none failed. The Windows run was on GitHub's test machine |
+| Build package and Test in emulator on Windows | Not repeated |
+| Real AI answers on this version | Not tried |
+| Clean Windows PC setup | Not tried yet |
+| Privacy and file check on the final copy | Done |
+| Physical Vita | Not tested |
+
 ## 0.8.0 preview
 
 A source-only release, so it contains no Vita packages. The [release notes](RELEASE-0.8.0-PREVIEW.md) hold the results.

@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import stat
 import sys
 import tempfile
 import uuid
@@ -27,6 +28,7 @@ ARTIFACT_LABELS = {
     "vpk": "VPK package",
 }
 MAX_RECENT = 8
+_JUNCTION = 0xA0000003
 REPORT_ID_RX = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[a-z]+-[0-9a-f]{8}$")
 _RESERVED_WINDOWS_NAMES = {
     "CON", "PRN", "AUX", "NUL",
@@ -67,6 +69,11 @@ def can_reach(path: Path) -> bool:
         return path.exists()
     except OSError:
         return False
+
+
+def is_link(path: Path) -> bool:
+    found = path.lstat()  # Path.is_junction needs Python 3.12
+    return stat.S_ISLNK(found.st_mode) or getattr(found, "st_reparse_tag", 0) == _JUNCTION
 
 
 def utc_now() -> str:

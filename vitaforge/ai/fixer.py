@@ -166,6 +166,7 @@ class Fixer:
         self.mark = secrets.token_hex(4)
         self.tries = self.questions = 0  # how many are left
         self.budget: float | None = None  # US dollars, for an AI that is paid for by the question
+        self._sent = 0  # how many of the messages have gone to the AI
         self._skipped = ""  # what the AI has to be told about its last answer once that is built
         self.spent = self.paid = 0.0  # the most it can have cost so far, and what the AI says it did
         settings = changes.fits_draft
@@ -232,11 +233,16 @@ class Fixer:
         self._at_most = 0.0 if service.signs_in else service.most_it_can_cost(self.messages)
         self.spent += self._at_most
 
+    def sending(self) -> None:
+        """The conversation is about to leave this PC. Until then, the record does not hold what is new in it."""
+        self._sent = len(self.messages)
+
     def take(self, answer: Answer) -> Step:
         """Do what an answer asks for."""
         if answer.cost is not None:
             self.spent += answer.cost - self._at_most
             self.paid += answer.cost
+        self.sending()  # an answer shows that it was sent
         self.messages.append({"role": "assistant", "content": answer.text})
         self._skipped = ""
         try:
@@ -353,7 +359,8 @@ class Fixer:
     def transcript(self) -> str:
         """Everything sent and received, word for word."""
         return "\n\n".join(f"{'#' * 20} {'SENT TO THE AI' if message['role'] == 'user' else 'THE AI ANSWERED'} {'#' * 20}\n\n"
-                           f"{message['content']}" for message in self.messages) + "\n"
+                           f"{message['content']}" for number, message in enumerate(self.messages)
+                           if number < self._sent or message["role"] == "assistant") + "\n"
 
     def save(self, path: Path) -> None:
         atomic_write_text(path, self.transcript())

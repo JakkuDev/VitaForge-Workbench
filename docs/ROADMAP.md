@@ -2,6 +2,10 @@
 
 This roadmap follows measured compatibility and published test results. It does not promise support for any particular Windows game. VitaForge remains experimental, and emulator results do not show that something works on a physical Vita.
 
+## 0.8.1 preview
+
+A safety and documentation update: four fixes to the AI features, clearer beginner guides and a corrected warning in the Build package window. See its [release notes](RELEASE-0.8.1-PREVIEW.md).
+
 ## 0.8.0 preview
 
 This preview improves drafted builds and their controls, and adds experimental features for using your own AI:
@@ -44,6 +48,7 @@ They were done by separate AI sessions that did not write the code. No outside p
 | The new window, Copy for AI and the fixes in 0.7.1 | Reviewed. The small faults that the review found are fixed. |
 | Better drafted builds, controls and checks in 0.8.0 | Read by a different AI model, whose findings a separate session checked. The faults that mattered are fixed |
 | Connecting an AI and Try to fix it in 0.8.0 | Reviewed in the same way, and given a security review. Real ChatGPT, OpenAI and Claude answers are untested |
+| The four AI fixes and the warning in 0.8.1 | The four faults came from a review of 0.8.0 by a different AI model. The fixes were tested, but not given a separate review |
 | Image converter | Reviewed. Its output has not been tried in Vita3K or on a Vita |
 
 The core's code has not changed since 0.6.1-rc2. Reviews by other people are welcome.

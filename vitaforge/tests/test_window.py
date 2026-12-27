@@ -377,7 +377,7 @@ class WindowTests(unittest.TestCase):
             for index, (one, words) in enumerate(boxes):
                 for other, more in boxes[index + 1:]:
                     clear = one[2] <= other[0] + 2 or other[2] <= one[0] + 2 or one[3] <= other[1] + 1 or other[3] <= one[1] + 1
-                    self.assertTrue(clear or scene.areas and "0.8.0" in words + more, (words, more))
+                    self.assertTrue(clear or scene.areas and "0.8.1" in words + more, (words, more))
             for target in scene.targets.values():
                 if target.kind != "row":
                     self.assertLessEqual(scene.width_of(target.text, ("Segoe UI", 10, "bold")), target.home[2] - target.home[0])

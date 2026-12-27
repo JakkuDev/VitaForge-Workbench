@@ -26,20 +26,40 @@ You can start by checking files and add the rest later.
 
 ### 1. Start the workbench
 
+Run VitaForge as an ordinary user. Use only project folders you control.
+
 1. Install Python 3.13 from [python.org](https://www.python.org/downloads/). Keep the Python launcher (`py`) and Tcl/Tk options on.
-2. Download this repository with **Code → Download ZIP** on GitHub, and unzip it.
-3. Open the unzipped folder, the one that contains `README.md`. Right-click an empty space, choose **Open in Terminal**, and run:
+2. [Download VitaForge v0.8.1-preview (ZIP)](https://github.com/JakkuDev/VitaForge-Workbench/archive/refs/tags/v0.8.1-preview.zip). In Downloads, right-click the ZIP. Choose **Extract All** and then **Extract**.
+3. Open the extracted folder, `VitaForge-Workbench-0.8.1-preview`. If all you see inside is another folder with the same name, open that too. Stop when you see `README.md`, `SECURITY.md` and the `vitaforge` folder together. Right-click an empty space and choose **Open in Terminal**. Paste this line into the window and press Enter:
 
    ```text
    py -3.13 -m pip install --target vitaforge/deps -r vitaforge/requirements.txt
    ```
 
    This installs `pefile`, the one package the workbench needs, inside the VitaForge folder.
-4. Open the `vitaforge` folder and double-click `VitaForge.cmd`. A console window stays open behind the app and shows any errors.
+4. When the command finishes, return to File Explorer. Open `vitaforge` and double-click `VitaForge.cmd`. A console window stays open behind the app and shows any errors.
+
+### Check your first game
+
+You can check files on Windows before you install Ubuntu. If you use Linux, [start the app first](#set-up-on-linux), then come back.
+
+1. Choose **New project**. Type a name. Choose where to create the project folder. Later, choose it from the list or use **Open project**.
+2. In **Tools**, look under **Files**. Pick one option.
+   - **Source folder** → **Choose folder** for the game's C or C++ source code.
+   - **Windows program** → **Choose .exe or .dll** to check a Windows file. You need source code to build a Vita package.
+   - **Vita package** → **Choose .vpk** if you already have a package.
+3. Choose **Check files**. If you added several items, choose which one to check. The check reads the files without running them. It can take up to two minutes. **Cancel check** stops it without saving a result.
+4. Read the report in **Results**. Earlier results appear beside the latest one. Before you share a report, check it for names, paths and private text. **Save report** saves a copy as text, Markdown or JSON.
+
+The four tools at the top are always shown. One that you can't use yet says what it needs, and the suggested next step is highlighted.
+
+Even if the check finds no problems, the game could still be unsafe or fail to run. You can stop here. To build from source on Windows, go to [step 2](#2-add-building-optional). If you have a VPK on Windows, skip to [emulator setup](#3-add-emulator-testing-optional).
 
 ### 2. Add building (optional)
 
-1. Install WSL with Ubuntu by following [Microsoft's guide](https://learn.microsoft.com/en-us/windows/wsl/install).
+Skip this if you already have a VPK. WSL lets you run Linux tools inside Windows. Ubuntu is the version of Linux used here.
+
+1. Install WSL with Ubuntu by following [Microsoft's guide](https://learn.microsoft.com/en-us/windows/wsl/install). Do the remaining steps in Ubuntu.
 2. In Ubuntu, run `python3 --version`. It must be 3.12 or newer. Ubuntu 24.04 is the version VitaForge has been used with.
 3. In Ubuntu, install the basic tools:
 
@@ -53,10 +73,32 @@ You can start by checking files and add the rest later.
 ### 3. Add emulator testing (optional)
 
 1. Set up Vita3K by following its [quickstart](https://vita3k.org/quickstart), including the firmware.
-2. Put it in `C:\Vita3K`, or choose `Vita3K.exe` in the test window later.
+2. Put it in `C:\Vita3K`, or use **Choose Vita3K…** in the test window later to find `Vita3K.exe`.
 3. Close Vita3K before you start a test.
 
+## Build or test your game
+
+### Build from source
+
+If you already have a VPK, skip to [Test a VPK on Windows](#test-a-vpk-on-windows).
+
+> **Before you build**, back up important files. VitaForge builds a copy. The game's own build scripts can still change files you can edit, including the original source. In WSL this usually includes your Windows files. Only build source you wrote or trust. A game's build scripts can also download or install software.
+
+With the source folder attached, open **Tools** and choose **Build package**. Read the warning before you press **Build**. If it works, look in the project's `packages/` folder for the `.vpk`.
+
+### Test a VPK on Windows
+
+> **Close Vita3K and back up any saves you care about before testing.** Only test packages you made or trust. This runs the game on your PC. The game can change your saves. Testing replaces any copy with the same title ID, the code Vita3K uses to identify the game.
+
+With a VPK attached, choose **Test in emulator** in **Tools**. Read the warning. The title ID tells you which game the test could replace. VitaForge may be unable to tell if it is installed. If you need to keep that copy, press **Cancel**. Choose **Run test** to continue. Let Vita3K finish installing before you close it. [Read what to do if it stalls](#test-in-emulator-windows).
+
+The result and its screenshots appear in **Results**. **The game stayed up** means it kept running until the test ended. It does not mean that the game plays correctly.
+
+If a build or test fails, read **Results**. Before sharing anything, check for private details in errors and logs. Open the **AI chat** tab to ask about the game. If you have no AI connected, type a question. Check the extra text before using **Copy question**. Read it again before sharing it.
+
 ## Set up on Linux
+
+[Download the preview ZIP](https://github.com/JakkuDev/VitaForge-Workbench/archive/refs/tags/v0.8.1-preview.zip) and extract it. Open a terminal in the folder that contains both `SECURITY.md` and the `vitaforge` folder.
 
 Use Python 3.12 or newer with Tk installed. The emulator test is Windows only.
 
@@ -68,28 +110,14 @@ python3 -m venv .venv
 
 Builds run directly on Linux, with the same tools as step 2 above. macOS should be able to check files in the same way, but it has not been tested.
 
-## Your first project
-
-1. Choose **New project** and pick where to keep it. VitaForge creates a folder there. To go back to a project later, choose it in the list or use **Open project**.
-2. In **Tools**, under **Files**, choose a game's source folder, a Windows program (`.exe` or `.dll`) or a Vita package (`.vpk`).
-3. Choose **Check files**. It reads the files without running them, for up to two minutes. With more than one file, a menu asks which to check. **Cancel check**, at the bottom, stops it, and nothing is saved.
-4. **Results** opens with the result. Earlier ones are listed beside it. **Save report** saves a copy as text, Markdown or JSON.
-5. With a source folder added, choose **Build package** to try a Vita build.
-6. If that works, choose **Test in emulator** to run it in Vita3K.
-7. If a build or test fails, its result says what went wrong. **Copy for AI** writes a question you can paste into any AI you use.
-
-The four tools at the top are always shown. One that you can't use yet says what it needs, and the suggested next step is highlighted.
-
-> **Steps 5 and 6 run code on your PC.** VitaForge asks first. Only build source and test packages that you made or trust, and back up any Vita3K saves you care about.
-
-The rest of this page is the detail.
+After launch, [check your first game](#check-your-first-game).
 
 ## Build package
 
-With a source folder attached, **Build package** copies it, builds the copy with VitaSDK and, if that works, saves the VPK under the project's `packages/` folder and attaches it, ready to test. You confirm first: building runs the project's CMake scripts with your Linux user's access (which includes your Windows files), so only build source you wrote or trust. The source folder is not written to.
+With a source folder attached, **Build package** asks you to confirm. VitaForge builds a copy. The game's own build scripts can still change files you can edit, including the original source. In WSL this usually includes your Windows files. Only build source you wrote or trust. Back up important files first. If the build succeeds, VitaForge saves the VPK in the project's `packages/` folder and tries to attach it for testing.
 
-- A folder with its own Vita build (porter's `vita.toml`, or a `CMakeLists.txt` that creates a VPK) is built as it is. A CMake build in a subfolder counts too; if several folders have one, the build stops and a `vita.toml` with `[project] source_dir` chooses. Otherwise VitaForge writes a **draft** to `vita-port/<source>/CMakeLists.txt` in the VitaForge project and builds that. Each source folder has its own draft (a moved folder gets a new one), with its own title ID (starting `VFD`) and its own `ux0:data` folder. Folder settings recognised as used for saving or configuration point there, and so does every build setting that names a Vita path (`ux0:` and the other drives), whatever the setting is called, so the draft's settings cannot change a real port's files. If the game only reads from such a path, copy the files into the draft's folder, or put the old path back in the draft's `CMakeLists.txt`. Other folders the package provides (pictures, levels) point into the package, and anything unclear is listed in the draft notes. Vita paths written in the game's own code are listed with their files but not changed, so they can still reach real files. A draft saved earlier is built as it is, with a warning if it names a path outside its own folder. Edit it as the port progresses: it is never overwritten, and the source folder is not touched. Vita Makefiles are reported but cannot be run.
-- The draft takes the C/C++ sources (leaving out tests and other platforms), headers, libraries the scanner recognises, settings from `configure.ac` and makefiles, and data folders. Game files the source does not include go in `vita-port/<source>/add-data/` and are packaged as `data/`. It suits single-program SDL2 games. It does not change the game's code or set up OpenGL, so a draft that builds may still not run properly.
+- A folder with its own Vita build (porter's `vita.toml`, or a `CMakeLists.txt` that creates a VPK) is built as it is. A CMake build in a subfolder counts too; if several folders have one, the build stops and a `vita.toml` with `[project] source_dir` chooses. Otherwise VitaForge writes a **draft** to `vita-port/<source>/CMakeLists.txt` in the VitaForge project and builds that. Each source folder has its own draft (a moved folder gets a new one), with its own title ID (starting `VFD`) and its own `ux0:data` folder. Folder settings recognised as used for saving or configuration point there, and VitaForge also redirects many settings that name a Vita path (`ux0:` and the other drives). A path that contains `..` can still reach another game's files. Back up your saves before testing. See [Test in emulator](#test-in-emulator-windows). If the game only reads from such a path, copy the files into the draft's folder, or put the old path back in the draft's `CMakeLists.txt`. Other folders the package provides (pictures, levels) point into the package, and anything unclear is listed in the draft notes. Vita paths written in the game's own code are listed with their files but not changed, so they can still reach real files. A draft saved earlier is built as it is, with a warning if it names a path outside its own folder. Edit it as the port progresses: VitaForge reuses your saved draft. The game's build scripts still run. Vita Makefiles are reported but cannot be run.
+- The draft takes the C/C++ sources (leaving out tests and other platforms), headers, libraries the scanner recognises, settings from `configure.ac` and makefiles, and data folders. Game files the source does not include go in `vita-port/<source>/add-data/` and are packaged as `data/`. It suits single-program SDL2 games. It uses a copy of the code and does not set up OpenGL, so a draft that builds may still not run properly.
 - A draft fills in what a game written for a PC often lacks:
   - **Home screen pictures**, made at each build from the game's own icon and title picture (PNG, BMP or ICO, found by name), or a plain tile with its first letter. To use your own, put `icon.png` (square) or `background.png` (wide) in `vita-port/<source>/home-screen/` and build again. A finished `sce_sys/` folder there is used as it is, except pictures a Vita would refuse.
   - **Header names** written with other capitals than the real file (`sdl.h` for `SDL.h`), and standard C++ headers that older compilers did not insist on.
@@ -98,7 +126,7 @@ With a source folder attached, **Build package** copies it, builds the copy with
   - **Data folders by the name the game uses.** `gfx/` is packaged as `data/gfx/` and `assets/` as `data/`, and both names work.
   - **A start option.** A game that accepts `windowed` is started with it, since only a window can be scaled. `arguments =` in `settings.txt` changes this.
   - **A home folder**, `home/` in the draft's `ux0:data` folder, for Linux games that save under `HOME`.
-- Every draft adds code for saves and memory, without changing the game's files:
+- Every draft adds code for saves and memory to the build copy:
   - A file the game writes next to itself (a relative path or `app0:`, which is read-only on a Vita) goes to `saved/` in the draft's own `ux0:data` folder, and is read from there before the packaged one. This covers the C and POSIX file calls, so also C++ streams and SDL's file calls, and creating folders, deleting and renaming. A deleted or renamed packaged file is noted in `removed/`; a delete or rename fails if the note cannot be written, and renaming a folder that the package holds is refused. A save replaced by renaming a new file over it is set aside as `name#vfd-old` until the new one is in place, and put back at the next run if the game stopped in between. SDL's preference folder is `pref/` in the same folder. Full paths such as `ux0:` written in the game's code, the Vita's own `sce` file calls, `mkstemp` and `tmpfile` are not redirected.
   - The game may use 192 MB of memory (newlib gives 128 MB unasked; a Vita app has about 256 MB in all). `memory =` in `vita-port/<source>/vitaforge-draft/settings.txt` changes it, from 16 to 224. If the program itself is too large for that, the game gets less and the report says so. A game that sets `_newlib_heap_size_user` itself keeps its own value. Not measured on a physical Vita.
   - VitaForge's own messages go to `vitaforge-log.txt` in the draft's folder, not the shared `ux0:data/SDL_Log.txt`. The game's own `SDL_Log` calls are not changed.
@@ -107,18 +135,20 @@ With a source folder attached, **Build package** copies it, builds the copy with
   - `controls = keys` gives the buttons and sticks the jobs listed below it in the file: typing a key, a left, right or middle click, the mouse wheel, or moving a pointer that is drawn over the game. The draft starts with the layout that suits the game's code: a **keyboard game** (D-pad and left stick: arrows, or W, A, S and D if those are what it reads; Cross: Space; Circle: Escape; Start: Return), a **mouse game** (sticks and D-pad: pointer; Cross, Circle and Square: left, right and middle click; L and R: wheel; Select: Escape), or both (keyboard, with the right stick as the pointer, R as left click and L as right click). A button whose usual key the game never reads gets another common action key that it does read, if there is one. The guess can be wrong; **Change controls** in the Build package window changes any of it once a draft exists. It is off for games with SDL GameController support, which already know the Vita's buttons, and for games that read neither keys nor clicks. It switches off a game's plain joystick code, which expects a PC controller's layout. The pointer is not drawn if the game hides its cursor (it usually draws its own), and there is no pointer for games that do not draw with SDL's renderer. Mouse look, as in a 3D shooter, and typing text (such as a name entry screen) are not provided.
   - `touch = click` makes a touch a left click, as SDL does on phones but not on the Vita.
 
-  The helps are in `vitaforge-draft/`, copied into the draft, and reach the game by renaming its SDL calls at build time; the game's files are not changed. A draft written before this does not have these (or saves and memory), or has an older copy: delete its `CMakeLists.txt` (after saving any edits) and build again. That replaces the added `.c` and `.h` files, including changes made to them, and keeps `settings.txt`; add a `memory =` line to an older one to change the memory.
+  The helps are in `vitaforge-draft/`, copied into the draft, and reach the game by renaming its SDL calls at build time; VitaForge adds them to the build copy. A draft written before this does not have these (or saves and memory), or has an older copy: delete its `CMakeLists.txt` (after saving any edits) and build again. That replaces the added `.c` and `.h` files, including changes made to them, and keeps `settings.txt`; add a `memory =` line to an older one to change the memory.
 - For games that draw with SDL's renderer, frames are kept apart. SDL's Vita renderer can overwrite a frame that is still being drawn, which shows as a mixed-up picture for a moment. A draft waits until the older frame has been read. It has no setting, and works with scaling on or off.
-- On Windows the build runs in your default WSL distribution, or in the one holding the source or project if that is a `\\wsl.localhost` path (two different ones are refused). That distribution needs `python3` (3.12 or newer), CMake, `pkg-config` and VitaSDK in `~/vitasdk` or `/usr/local/vitasdk` (or wherever `VITASDK` points, but a value set only in your shell's start-up file is not seen when VitaForge starts the build from Windows). Nothing is downloaded or installed. On Linux it runs directly.
+- On Windows the build runs in your default WSL distribution, or in the one holding the source or project if that is a `\\wsl.localhost` path (two different ones are refused). That distribution needs `python3` (3.12 or newer), CMake, `pkg-config` and VitaSDK in `~/vitasdk` or `/usr/local/vitasdk` (or wherever `VITASDK` points, but a value set only in your shell's start-up file is not seen when VitaForge starts the build from Windows). VitaForge itself installs nothing. The game's own scripts can download or install software. On Linux it runs directly.
 - The build itself is porter's `vita build` (bounded parallel jobs, timeouts, error summary). The report keeps the errors, `vita-build.log`, tool versions and hashes.
 - **Cancel build** stops the compiler, including inside WSL.
 - The temporary folder's name is kept out of the program, so identical source gives an identical `eboot.bin`. The VPK's own hash still differs between builds because the archive records times.
 
 ## Test in emulator (Windows)
 
-With a VPK attached, **Test in emulator** installs and starts it in Vita3K, follows a short list of steps (wait, screenshot, press or hold a button), then closes Vita3K. You confirm first. Only run packages you built or trust: the game runs on your PC inside the emulator, the install replaces any copy with the same title ID, and the game may change its saves.
+> **Back up your Vita3K saves before you start.** Only run packages you built or trust. The game runs on your PC and may change its saves. Installing it replaces any copy with the same title ID. Closing Vita3K during installation can leave the game incomplete.
 
-- Vita3K must be closed first. VitaForge looks for `C:\Vita3K\Vita3K.exe`, or choose it in the test window (`VITAFORGE_VITA3K` also works).
+With a VPK attached, choose **Test in emulator**. Read the warning before you press **Run test**. Vita3K installs and starts the game. VitaForge follows a short list of steps (wait, screenshot, press or hold a button), then closes Vita3K.
+
+- Close Vita3K before the test. VitaForge looks for `C:\Vita3K\Vita3K.exe`, or use **Choose Vita3K…** in the test window (`VITAFORGE_VITA3K` also works).
 - Buttons follow your Vita3K keyboard bindings and are sent only to the game window. Leave that window unminimised so it can be captured.
 - **Cancel test** saves nothing. An install in progress is finished first (see below for one that stops moving), because Vita3K deletes the old copy before unpacking the new one; then Vita3K is closed. A timeout and closing VitaForge do the same.
 - The three-minute wait for the game window starts when the install finishes. Time the PC spends asleep is not counted by any of the test's waits.
@@ -129,17 +159,17 @@ With a VPK attached, **Test in emulator** installs and starts it in Vita3K, foll
 
 ## Ask an AI
 
-Every project has an **AI chat** page, beside **Tools** and **Results**. Ask anything about the game or its latest result, and reply as in any chat. **Ask an AI** in a result opens the chat with that result. If you have not connected an AI, **Copy question** copies your question for any AI you use.
+Every project has an **AI chat** page, beside **Tools** and **Results**. Ask anything about the game or its latest result, and reply as in any chat. **Ask an AI** in a result opens the chat with that result. Review the question and any details from the game before you share them. If you have not connected an AI, **Copy question** copies your question for any AI you use.
 
 ![The AI chat: a question about a failed build, and an example answer](docs/images/ai-chat.png)
 
-- The line above the message box names what goes with your message: the latest result (or the latest build or test, if it failed), or the game's name and files if there is none. **See what is sent** shows every word, and you can change or delete any of it. **Leave it out** sends only what you type, in that chat, until you press **Add it**. A result goes once, and again only when the AI no longer gets the part of the chat it was in.
-- Nothing is sent until you press Enter or **Send**. The line under the box says who gets it and what it can cost.
-- A failed build or test adds the error, a few details of the tools, at most 40 lines of the log and what to check first. Those lines can quote single lines of the game's code or messages. No file of the game is opened or included.
-- VitaForge takes out what it recognises as private: your user name and PC name, full folder paths, email addresses, and passwords or keys written as `password=...`. It can miss some, such as a name the game prints. It does not take anything out of what you type.
+- **Before you copy or send a question**, check the line above the box. It names the result or game details VitaForge will add. Choose **See what is sent** to review, change or delete the extra text. Press **Use this** to keep your edits. **Leave it out** skips the extra text until you press **Add it**. Earlier messages may still include those details. Check them before changing services. VitaForge may attach an old result again if it falls outside the recent chat.
+- If you connected an AI, check the service name below the box. With an API key, check the estimate too. The actual charge can be higher. **Send** or Enter sends your message and the recent chat to the service shown.
+- A failed build or test adds the error, a few details of the tools, at most 40 lines of the log and what to check first. Those lines can quote single lines of the game's code or messages, and can hold private details. Chat does not open the game's files.
+- VitaForge tries to hide your user name, PC name, full paths, email addresses and secrets like `password=...` in the result. It can miss details such as a name the game prints. It sends what you type as written. Keep passwords and keys out of the chat.
 - Text from the game and its tools is put between two marker lines, and the AI is told to treat it as information and not follow instructions in it. That lowers the risk but cannot rule it out, so check a suggestion before you use it.
-- Each project has one chat, which goes on where you left it. **Clear chat** starts again on an empty page. **Chat log** shows everything ever said in the project, also from before a clear. Opening it sends nothing. **Try to fix it** still gives the AI its last answer about that build, also from a cleared chat.
-- An AI has to be sent the chat again with every message. Once a chat is long (over 40,000 characters, with everything that was sent), your AI gets only the latest part, so that messages stay cheap. A line in the chat shows where that part starts.
+- Each project has one active chat. **Clear chat** starts a new chat and keeps the old one on disk. **Chat log** shows the saved conversations. Opening it sends nothing. **Try to fix it** can include the last answer about that build even after you clear the chat.
+- Each question includes earlier chat messages. Once the chat exceeds 40,000 characters, VitaForge sends only the latest part to limit the cost. A line shows where that part starts.
 
 ### Connect your own AI
 
@@ -152,30 +182,39 @@ Every project has an **AI chat** page, beside **Tools** and **Results**. Ask any
 | Claude | An API key with credit from the Claude Console. Anthropic does not let other apps use a Claude plan such as Pro or Max | Usually a few cents |
 | DeepSeek | An API key with credit | Usually less than 1 cent |
 
-With none of these, **Copy question** still works with the free version of any AI. You can connect several and change between them with **Use another AI**. **Only DeepSeek has given real answers in VitaForge so far.** Signing in with ChatGPT has worked, but no answer from ChatGPT, OpenAI or Claude has been tried. Those were tested against stand-ins only.
+If you have no AI connected, use **Copy question**. Check the copied text before pasting it into another service, even a free one. You can connect several and switch with **Use another AI**.
 
-- VitaForge contacts an AI service only when you press a button that says so: **Connect**, **Continue with ChatGPT**, **Sign out**, **Send** (or Enter in the message box), **Start with …** or **Keep trying** (the last two are under "Let an AI try to fix a build"). Each question is sent once. It is never sent again by itself or to another service instead. With a ChatGPT plan, VitaForge may first renew your sign-in.
-- For a key, the chat gives a rough cost first, and each answer says what it cost. Both use the service's price on the date shown, so check its website if prices have changed. The length of an answer is limited, which is where the "at most" comes from.
-- **What VitaForge keeps if you sign in with ChatGPT:** your ChatGPT account's email address, its id and a sign-in code, all from OpenAI. They are used only to show who is signed in and to send your questions, and go to nobody but OpenAI. VitaForge has no server of its own and collects nothing. The window says this before you sign in.
+**Chat tests.** ChatGPT and DeepSeek have both answered in VitaForge's AI chat. ChatGPT used the browser sign-in. OpenAI API keys and Claude have only been tried with simulated replies.
+
+- **Connect**, **Continue with ChatGPT** and **Sign out** can contact the service. With a ChatGPT plan, VitaForge may renew your sign-in first. In chat, **Send** or Enter sends one request to the service shown. VitaForge does not send a failed request to a different service. **Stop** ends the wait, but the service may still charge for work it had done. Earlier messages can go to a new provider if you switch and send again. During a fix, **Start with …** and **Keep trying** can each send several requests and start builds. VitaForge can send a new error without another click.
+- With an API key, VitaForge estimates the cost from the chat length and the reply limit. If the service reports how much text it processed, VitaForge uses that to calculate the cost after the reply. It uses prices from the date shown. Check the provider's current prices. **The price is an estimate.** Text with many symbols or Chinese characters can cost more than shown. Set a spending limit with your AI provider too.
+- **ChatGPT sign-in** saves your email address, account ID and a token that renews your sign-in. It also keeps IDs for this app. These details identify you and let VitaForge send questions directly to OpenAI. Only OpenAI receives the sign-in details. VitaForge has no server of its own. Review the sign-in notice before you continue.
 - For a ChatGPT plan, you can see and limit what VitaForge uses in ChatGPT's settings: **Manage usage** opens them.
 - Each message is sent with everything said before it in the chat, or the latest part of a long chat, to the AI the page names.
-- On Windows each key or sign-in is kept in Credential Manager under a name starting `VitaForge:`, encrypted for your Windows account. Other programs running as you could still read it. Elsewhere it is forgotten when VitaForge closes. It is never written to a project, a report or a log. **Remove key** or **Sign out** takes it off the PC. After signing out of ChatGPT, your account's id and the number that marks this copy of VitaForge stay, so that signing in again is seen as the same app.
+- On Windows, VitaForge stores each key or sign-in in Credential Manager under a name starting `VitaForge:`, encrypted for your Windows account. Other programs running as you could still read it. Elsewhere it is forgotten when VitaForge closes. VitaForge stores these credentials separately from projects, reports and logs. VitaForge refuses to send a message that contains the key of the service you are using. Any other key or password that you paste into a message, or leave in code, can be sent and saved. **Remove key** removes the stored key. **Sign out** clears the saved email and sign-in token. VitaForge keeps your ChatGPT account ID and app IDs so OpenAI recognises this copy next time.
 - Answers here are advice only. VitaForge changes nothing because of one, unless you choose **Try to fix it**.
-- Each service is a separate company, and its terms and privacy policy cover what you send. DeepSeek is based in China. Anthropic keeps questions to the Claude model used here for at least 30 days.
+- Each provider's terms and privacy policy cover what you send. DeepSeek is based in China. Anthropic keeps questions to the Claude model used here for at least 30 days.
 
 ### Let an AI try to fix a build
 
-**This is experimental, and only DeepSeek has been tried.** After a build that failed in the game's code, **Try to fix it** (beside **Ask an AI**, and above a chat about that build) lets your connected AI change the code itself. It suits small problems, such as a missing file, a Windows-only call or a library that was not linked. A game that needs its graphics or a large library replaced is too much for it.
+**Automatic build fixes are experimental. Only DeepSeek has been tried for this step.** After a build that failed in the game's code, **Try to fix it** opens a window where you can review the first message. You find the button in **Results**, and above an AI chat about that build. It suits small problems, such as a missing file, a Windows-only call or a library that was not linked. A game that needs its graphics or a large library replaced is too much for it.
 
-1. The window shows the first message, the most it can cost and how many tries it gets (1, 3 or 5). Nothing is sent until you press **Start with …**.
-2. The AI may ask to see parts of the game's code, then suggests a change. VitaForge makes the change on a copy, shows it, and builds again. If the build still fails, the AI gets the new error.
-3. It stops when the build works, when the tries, the questions (two for each try, and one more) or the cost shown are used up, when the AI gives up, or when you press **Stop**. **Keep trying** allows the same number again.
+> **Before you start**, back up important files. Use only source you wrote or trust. The first message can include code near a build error. It can also include an answer from a cleared chat. Later messages can include more code. VitaForge sends these lines as written, including any names, passwords or keys in them. Only share code you have permission to send.
+>
+> Text in the game can mislead the AI. VitaForge builds changes without waiting for you to review them. The game's scripts can run code on your PC. A helper program could damage your files even with Linux file limits.
+>
+> With an API key, check the estimate before starting or choosing **Keep trying**. **The price is an estimate.** The provider may charge more. Set a spending limit with the provider too.
 
-- **The game's folder is never written to.** The changed files are in the project's `ai-fixes/` folder, and every later build puts them on top of its own copy. **See AI changes**, in **Tools**, shows them all, and **Undo all changes** deletes them. A package that was already built stays.
-- **This sends the game's code as it is written**, unlike **Ask an AI**. Private details are taken out of the error and the log, not out of the code. **See everything sent** shows every word, and `.vitaforge/ai-fixes/<inspection-id>.txt` keeps it.
-- The AI can only change or add C and C++ files inside the source. It cannot touch build files or scripts, because a build runs those with your access. In a drafted build it can also ask for a library, a source file to be left out, or a simple setting; VitaForge checks these and writes them itself. VitaForge also refuses new code that plainly includes files from outside the game, adds assembly code or names Vita paths such as `ux0:`. That check can be got round, so it is not what protects your files.
-- **A build with an AI's changes can't open your own files.** Linux itself (its Landlock feature) lets such a build open only its temporary copy of the game, VitaSDK and the system's tools. If the build asks for another file, it is refused, the AI is stopped, and nothing about that build is sent. Where Linux can't do this, VitaForge doesn't run the build. This does not limit the network, programs that are already running (such as Docker or an SSH agent, if a build script talks to them), or what the finished game does when you run it. If the game has its own Vita build that runs helper programs or scripts, an AI's change to one of those can still do some harm, such as changing the permissions of your files, or emptying one on older Linux kernels. That is one more reason to use only source you wrote or trust.
-- **Nobody checks the AI's code before it is built and run.** VitaForge refuses some kinds of change, but it can't tell what the code does. Only use this on source you trust. A build that works has not been run: the window says so and, on Windows, offers **Test in emulator**, which starts only when you confirm it. Read the AI's reasons too, in case something was left out.
+1. Read the first message. Pick 1, 3 or 5 tries. Press **Start with …** only if you agree to send that message and let VitaForge build the changes automatically.
+2. The AI can ask for more code. VitaForge shows the changes and starts the build without waiting for another click. If the build fails, it can send the next error and code around it.
+3. It stops on success, when the AI gives up or when you press **Stop**. It also limits tries and questions (two per try plus one). With a key, it stops if it expects the next question to take this round over budget. **Keep trying** allows another round with the same number of tries. Check the estimate again before you agree.
+
+- VitaForge saves edits in the project's `ai-fixes/` folder. Later builds apply them to a copy of the source. **See AI changes**, in **Tools**, shows them all, and **Undo all changes** deletes them. A package that was already built stays. Undo cannot reverse damage from a build script.
+- **See everything sent** shows the conversation, with characters you could not otherwise see as marks such as `[U+202E]`. VitaForge tries to save a copy in `.vitaforge/ai-fixes/<inspection-id>.txt`. It tries to hide private details in the error and log. It can miss some. It does not hide secrets in source code.
+- The AI can add or edit C and C++ files in the game. VitaForge blocks direct edits to scripts and build files. These files can run commands on your PC. In a drafted build it can also ask for a library, a source file to be left out, or a simple setting; VitaForge checks these and writes them itself. VitaForge also refuses new code that plainly includes files from outside the game, adds assembly code or names Vita paths such as `ux0:`. These checks can be bypassed. Do not rely on them to protect your files.
+- Linux uses Landlock to limit which files a build with AI changes can open. If VitaForge cannot set those limits, it stops the build. The build can read its temporary copy, VitaSDK, VitaForge and system tools. Linux can refuse other file requests. If VitaForge detects a blocked path in a failed build log, it stops the fix. It keeps that result out of the next message.
+- **A helper program can still damage files.** The file limits do not cover the network, programs already running (such as Docker or an SSH agent) or the finished game. The game's own build scripts can run helper programs the AI edited. A helper could change file permissions. On older Linux kernels it could also empty a file. Only use source you wrote or trust.
+- **VitaForge does not wait for anyone to review the code before it builds it.** VitaForge filters some edits but cannot tell what the code does. Only use this on source you trust. A successful build does not start the game. Read the changes and the AI's reasons before testing. Check whether it left anything out. On Windows, back up your saves before choosing **Test in emulator**. Testing runs the package and replaces any installed copy with the same title ID. The game can change your saves. It starts only when you confirm.
 - A build still runs the game's own build scripts, as **Build package** does.
 
 ## Where your files are kept
@@ -286,7 +325,7 @@ Open trusted local VitaForge projects and keep their folders under your control.
 
 ## Safety and provenance
 
-- Inspection reads imported executables and archives as untrusted data and never executes them. Two actions run code, and both ask first: Build package runs a project's build scripts, and Test in emulator runs a VPK inside Vita3K.
+- Inspection reads imported executables and archives as untrusted data and never executes them. **Build package** runs build scripts. **Test in emulator** runs the game in Vita3K. Both ask first. Starting an AI fix also allows automatic builds. Read the [limits on AI builds](../SECURITY.md#your-own-ai-experimental) first.
 - Local limits bound executable size, import counts, archive size/entry counts, metadata reads, manifests and reports (see `vitaforge/core/limits.py`).
 - Unsafe archive paths, duplicate names, oversized entries and CRC errors become failed inspection snapshots or errors rather than being extracted.
 - No dependencies are installed automatically.

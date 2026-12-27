@@ -17,8 +17,9 @@ from vitaforge.ai.accounts import CHATGPT, DEEPSEEK, Accounts
 from vitaforge.ai.fixer import Fixer, understand
 from vitaforge.ai.service import Answer
 from vitaforge.builder import confine, linux_build
-from vitaforge.core import packaging
+from vitaforge.core import ask_ai, packaging
 from vitaforge.core.ai_changes import AiChanges, ChangeError
+from vitaforge.core.ask_ai import marked_text
 from vitaforge.core.port_draft import draft_folder
 from vitaforge.core.projects import ProjectError, ProjectStore, Workspace, atomic_write_text
 from vitaforge.core.service import InspectionService, artifact_metadata
@@ -216,6 +217,20 @@ class ChangeTests(Case):
             AiChanges(self.project, self.source)
 
 
+class JunctionTests(Case):
+    def test_a_folder_that_leads_elsewhere_is_not_read(self):
+        self.write("secret.h", "#define MARK 1\n", self.root / "private")
+        link = self.source / "linked"
+        if os.name == "nt":
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(self.root / "private")], check=True,
+                           capture_output=True)
+            self.addCleanup(os.rmdir, link)
+        else:
+            link.symlink_to(self.root / "private", target_is_directory=True)
+        self.assertNotIn("linked/secret.h", self.changes.listed())
+        self.assertEqual(self.changes.search("MARK", 5), [])
+
+
 class FixerTests(Case):
     def fixer(self, errors=None, **options):
         self.failed = build(errors or [error("windows.h: No such file or directory", "src/main.c", 1)],
@@ -275,6 +290,25 @@ class FixerTests(Case):
         fixer.start(DEEPSEEK, 1)
         self.assertNotIn("SECRET", fixer.transcript())
         self.assertNotIn("/home/a/key", fixer.transcript())
+
+    def test_a_stopped_build_is_left_out_of_what_goes_with_a_question(self):
+        self.fixer()
+        self.failed["data"]["outcome"].update(ai_stopped="It asked for /srv/a/key.", errors=[error("SECRET LINE")])
+        text = ask_ai.background(self.failed, "SECRET LOG", game="g")
+        self.assertIn("left out", text)
+        self.assertNotIn("SECRET", text)
+
+    def test_the_record_holds_only_what_was_sent(self):
+        fixer = self.started()
+        self.assertNotIn("windows.h", fixer.transcript())
+        fixer.sending()
+        self.assertIn("windows.h", fixer.transcript())
+        self.answer(fixer, "READ: src/main.c")
+        self.assertEqual(fixer.transcript().count("SENT TO THE AI"), 1)
+
+    def test_hidden_characters_are_shown(self):
+        self.assertEqual(marked_text("a\u202e\u200b\U000e0041b\tc\r\nd"), "a[U+202E][U+200B][U+E0041]b    c\nd")
+        self.assertEqual(marked_text("\ufeffx \u26a0\ufe0f y\ufe0f"), "\ufeffx \u26a0\ufe0f y[U+FE0F]")
 
     def test_it_stops_at_the_number_of_tries(self):
         fixer = self.started(tries=1)
@@ -432,6 +466,19 @@ class WindowTests(Case):
     @staticmethod
     def labels(dialog):
         return [button.cget("text") for button in dialog.buttons.winfo_children()]
+
+    def test_a_message_that_holds_the_key_is_neither_sent_nor_recorded(self):
+        self.write("src/main.c", MAIN.replace("Sleep(16);", f"Sleep(16); // {KEY}"))
+        app = self.open_window()
+        with pretend(stream(EDIT)) as seen:
+            app.scene.targets["fix"].invoke()
+            dialog = app._fix_dialog
+            self.press(dialog, "Start with DeepSeek")
+            self.wait(app, lambda: dialog._job is None)
+        self.assertEqual(seen, [])
+        self.assertIn("key is in that text", dialog.note.cget("text"))
+        self.assertFalse(dialog.record.is_file())
+        self.assertNotIn(KEY, dialog.fixer.transcript())
 
     def test_it_fixes_the_build_shows_the_change_and_undoes_it(self):
         app = self.open_window()

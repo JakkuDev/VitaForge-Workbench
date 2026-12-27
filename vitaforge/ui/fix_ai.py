@@ -11,7 +11,7 @@ from ..ai.accounts import Accounts
 from ..ai.fixer import Fixer, Step
 from ..ai.service import Service
 from ..core.ai_changes import AiChanges
-from ..core.ask_ai import visible_text
+from ..core.ask_ai import marked_text
 from ..core.projects import ProjectError
 from . import theme as T
 from .ask_ai import ConnectDialog, _Background, _dialog, _money, _show, _store_problem
@@ -93,7 +93,7 @@ class FixDialog:
     @staticmethod
     def _write(box: tk.Text, text: str, tag: str = "") -> None:
         box.config(state="normal")
-        box.insert("end-1c", visible_text(text) + "\n", tag)
+        box.insert("end-1c", marked_text(text) + "\n", tag)
         box.config(state="disabled")
 
     def _write_diff(self, box: tk.Text, diff: str) -> None:
@@ -179,8 +179,11 @@ class FixDialog:
             return
         ai, store, messages = self.ai, self.accounts.store(self.ai), list(self.fixer.messages)
         self.fixer.asked(ai)
-        self._job = _Background(lambda job: ai.ask(store, messages, job.hear, job.stop))
-        self._save()
+
+        def sending():  # not before: a message that is refused, say for holding the key, is not written down
+            self.fixer.sending()
+            self._save()
+        self._job = _Background(lambda job: ai.ask(store, messages, job.hear, job.stop, sending))
         self.root.after(100, self._poll)
 
     def _poll(self) -> None:

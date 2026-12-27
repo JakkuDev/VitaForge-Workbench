@@ -224,8 +224,10 @@ class Service:
         if any(secret in message["content"] for message in messages):
             raise AiError(f"Your {self.company} key is in that text. Take it out first, so that it stays private.")
 
-    def ask(self, store, messages: list[dict], on_text=lambda _text: None, stop: Event | None = None) -> Answer:
-        """Send the conversation and return the answer. `on_text` is given the answer so far as it arrives."""
+    def ask(self, store, messages: list[dict], on_text=lambda _text: None, stop: Event | None = None,
+            on_send=lambda: None) -> Answer:
+        """Send the conversation and return the answer. `on_text` is given the answer so far as it arrives, and
+        `on_send` is called once nothing stands in the way of sending."""
         if sum(len(message["content"]) for message in messages) > MAX_QUESTION:
             raise AiError("This is too long to send. Make it shorter, or clear the chat.")
         secret = self._secret(store)
@@ -233,6 +235,7 @@ class Service:
         url, body = self._question(messages, store)
         if stop is not None and stop.is_set():
             raise Stopped  # getting the secret can take a while
+        on_send()
         reading, received, until = Reading(), 0, time.monotonic() + ANSWER_SECONDS
         try:
             reply = send(url, self._headers(secret), body, headers={"Accept": "text/event-stream"},

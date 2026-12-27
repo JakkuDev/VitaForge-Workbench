@@ -4,9 +4,21 @@
 
 # VitaForge
 
-**Forging a new future for PS Vita game porting.**
+## Can I put my game on a PS Vita?
 
-![Version](https://img.shields.io/badge/version-0.8.0--preview-purple)
+**What do you have on your PC?**
+
+- **An installed Windows game.** VitaForge can check a Windows program. To build a Vita package, you need the game's source code. These are the files the developers wrote. An `.exe` alone is not enough.
+- **C or C++ source code.** VitaForge can try to build a Vita installation file (`.vpk`). Simple games that use a library called SDL2 are a good starting point. Many games need code changes.
+- **A `.vpk` file.** VitaForge can check the package. On Windows you can also test it in Vita3K, a program that imitates a Vita on your PC. Skip the build tools.
+
+**The guide ends with a PC emulator test.** It does not cover installation on your handheld. This preview has not been tested on a physical Vita.
+
+[Start on Windows](vitaforge/README.md#set-up-on-windows) · [Download the preview ZIP](https://github.com/JakkuDev/VitaForge-Workbench/archive/refs/tags/v0.8.1-preview.zip) · [Safety and backups](SECURITY.md)
+
+**Check files** reads the files without running the game. Building and testing run code on your PC. Only build or test games you made or trust. Back up your Vita3K saves before testing. AI is optional.
+
+![Version](https://img.shields.io/badge/version-0.8.1--preview-purple)
 ![Status](https://img.shields.io/badge/status-experimental-orange)
 ![Platform](https://img.shields.io/badge/platform-PS%20Vita-blue)
 ![Development](https://img.shields.io/badge/development-active-brightgreen)
@@ -29,10 +41,17 @@ VitaForge is a desktop workbench for trying to bring games to the PS Vita, plus 
 
 ## What's new in this preview
 
+0.8.1 is a safety and documentation update to 0.8.0:
+
+- **Four fixes to the AI features,** found in a review of 0.8.0. See the [release notes](docs/RELEASE-0.8.1-PREVIEW.md).
+- **Clearer guides** for beginners, and a corrected warning in the Build package window.
+
+## What came in 0.8.0
+
 - **Better drafted builds.** They now have home screen pictures, and handle more of what a PC game expects, such as header names, a missing TinyXML library and data folders.
 - **Controls that suit the game.** VitaForge picks buttons for keyboard or mouse games, touch works as a click, and **Change controls** lets you change any of it.
 - **A fix for garbled pictures** that could flash for a moment when a drafted game changed screens.
-- **Your own AI (experimental).** You can connect ChatGPT, OpenAI, Claude or DeepSeek, chat with it about your game, and let it try to fix a build in a copy of the code. **Only DeepSeek has given real answers so far, and nobody checks the AI's code before it is built and run.** It is off until you connect one, and **Copy question** still works with any AI.
+- **Your own AI (experimental).** You can connect ChatGPT, OpenAI, Claude or DeepSeek, chat with it about your game, and let it try to fix a build in a copy of the code. ChatGPT and DeepSeek have both answered in VitaForge's AI chat. Chat with an OpenAI API key and chat with Claude have only been tested with stand-ins. Only DeepSeek has been tried for automatic build fixes. **AI changes can run on your PC during the build, before anyone reviews them.** AI is off until you connect a service. **Copy question** still works with any AI.
 - **Clearer checks** that read more of a game's code and say what was left out.
 - **Remove project** takes a project off the list.
 
@@ -40,7 +59,7 @@ VitaForge is a desktop workbench for trying to bring games to the PS Vita, plus 
 
 Star Hopper is a made-up game with an example build error.
 
-See the [release notes](docs/RELEASE-0.8.0-PREVIEW.md) for what was tested and what is known not to work.
+See the [0.8.0 release notes](docs/RELEASE-0.8.0-PREVIEW.md) for what was tested and what is known not to work.
 
 ## What it can do
 
@@ -57,7 +76,7 @@ Results on a PC, in the Vita3K emulator and on a physical Vita are kept separate
 
 | Component | PC | Vita3K | Physical Vita |
 |---|---|---|---|
-| **Desktop workbench** | 522 tests run. Linux, with VitaSDK: 514 passed, 8 skipped. Windows (GitHub's test machine): 449 passed, 73 skipped. None failed | See the games below | Not tested |
+| **Desktop workbench** | 527 tests run. Linux, with VitaSDK: 519 passed, 8 skipped. Windows (GitHub's test machine): 454 passed, 73 skipped. None failed | See the games below | Not tested |
 | **PipeWalker**, build drafted by VitaForge and three small code fixes made by DeepSeek in VitaForge | Builds | Playable on Windows with a mouse standing in for touch, and with the buttons | Not tested |
 | **Gigalomania**, build drafted by VitaForge with nothing added by hand | Builds | On Windows: starts and can be clicked through, with sound. On Linux, with the final picture fix: an island was played, and a changed setting was kept | Not tested |
 | **Sopwith**, build drafted by VitaForge | Builds | On Linux: starts, and flies once two keys are set by hand | Not tested |
@@ -72,7 +91,7 @@ The core, the desktop app and the new features were reviewed by separate AI sess
 
 - **Core v0.6.1:** the review found no wrongly translated instructions in its tests. It did find limits, the main one being that code using more than about 3.3 KB of stack can give a wrong result without an error. See [known limits](v06/README.md#known-limits).
 - **Original desktop app from 0.6.1:** the review found four faults, which were fixed in 0.7.0.
-- **Later features:** each was reviewed, most of the newest ones by a different AI model whose findings a separate session then checked. The AI features also had a security review. The faults left for later are in the [release notes](docs/RELEASE-0.8.0-PREVIEW.md#known-problems).
+- **Later features:** each was reviewed, most of the newest ones by a different AI model whose findings a separate session then checked. The AI features also had a security review. The faults left for later are in the [release notes](docs/RELEASE-0.8.1-PREVIEW.md#known-problems).
 
 An earlier roadmap said the core and desktop reviews would come before new features. They came after the features were built, but before 0.7.0 was released.
 
@@ -81,7 +100,7 @@ An earlier roadmap said the core and desktop reviews would come before new featu
 - **Desktop** creates local projects, inspects C/C++ source folders, reads Windows PE metadata and imports, and validates VPK structure. It saves each result and exports JSON, Markdown and plain text. After you confirm, it can also build source with VitaSDK and test a package in Vita3K. It contacts an AI service only if you connect one and press a button that says so.
 - **Core** translates a limited subset of 32-bit x86 relocatable ELF objects to C. It is a separate experiment and is not connected to the desktop app.
 
-> **Building and testing run code on your PC.** Inspecting only reads files. **Build package** runs the game's own build scripts, and **Test in emulator** runs the game inside Vita3K. Only build source and test packages that you made or trust. **If you let an AI fix a build, nobody checks its code before it is built and run.** Testing also replaces any copy of the same game already installed in Vita3K. See the [security policy](SECURITY.md).
+> **Building and testing run code on your PC.** Checking only reads files. **Build package** runs the game's own build scripts. They can change your files. **Test in emulator** runs the game inside Vita3K. Only build source and test packages that you made or trust. **AI changes can run on your PC during the build, before anyone reviews them.** **Back up your Vita3K saves first.** A test replaces any installed game with the same title ID. The game can change your saves. See the [security policy](SECURITY.md).
 
 ### How Licar tests the workflow
 
@@ -93,7 +112,7 @@ The Vita frontend and most physics run from the native Licar source. The hybrid 
 |---|---|
 | Set up and use the desktop workbench | [Desktop guide](vitaforge/README.md) |
 | Build and test the core | [Core setup, tests, and VitaSDK packaging](v06/README.md) |
-| Review the evidence | [Release notes](docs/RELEASE-0.8.0-PREVIEW.md) and [core project status](PROJECT_STATUS.md) |
+| Review the evidence | [Release notes](docs/RELEASE-0.8.1-PREVIEW.md) and [core project status](PROJECT_STATUS.md) |
 | View planned work | [Roadmap](#roadmap) |
 | Understand the design | [Architecture and compatibility](docs/ARCHITECTURE.md) |
 
@@ -122,7 +141,7 @@ See the [detailed roadmap](docs/ROADMAP.md) for milestones and verification evid
 VitaForge remains experimental.
 
 - It does not convert Windows games automatically. PE inspection gives static evidence only.
-- Drafted builds suit simple, single-program SDL2 games whose source code you have. They have no OpenGL setup and do not change the game's code. An AI's fixes go in a separate copy.
+- Drafted builds suit simple, single-program SDL2 games whose source code you have. They have no OpenGL setup. VitaForge keeps AI edits separately and builds a copy. Build scripts can still change files you can edit.
 - The translator accepts only a narrow i386 ELF probe format, and has [known limits](v06/README.md#known-limits) on stack and memory.
 - Inspection can miss things. A clean report does not mean a game is ready to build.
 - A package that builds, or stays running in Vita3K, may still not play correctly.

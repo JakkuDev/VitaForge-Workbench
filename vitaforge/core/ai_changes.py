@@ -21,7 +21,7 @@ from pathlib import Path, PurePosixPath
 from .limits import DEFAULT_LIMITS
 from .port_draft import (ADDED_CODE, DRAFT_DIR, EXTRA_LIBS, HEADER_EXT, SOURCE_EXT, _VITA_PATH, _escape, _in_source, draft_folder,
                          is_draft)
-from .projects import _RESERVED_WINDOWS_NAMES, ProjectError, atomic_write_text
+from .projects import _RESERVED_WINDOWS_NAMES, ProjectError, atomic_write_text, is_link
 
 FOLDER = "ai-fixes"
 CODE = SOURCE_EXT | HEADER_EXT
@@ -147,7 +147,7 @@ class AiChanges:
             for directory, folders, files in os.walk(root):
                 here = Path(directory)
                 folders[:] = sorted(name for name in folders if name not in _SKIPPED and not name.startswith("build-vita")
-                                    and not (here / name).is_symlink() and not (root == self.draft and name == ADDED_CODE))
+                                    and not is_link(here / name) and not (root == self.draft and name == ADDED_CODE))
                 entries += len(folders) + len(files)
                 if entries > DEFAULT_LIMITS.max_source_entries:
                     raise ProjectError("The source folder has too many files for this.")

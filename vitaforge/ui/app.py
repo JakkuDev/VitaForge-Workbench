@@ -392,6 +392,7 @@ class VitaForgeApp(Pages):
         return (isinstance(result, dict) and result.get("id") == self._failed and self._usable("source")
                 and ask_ai.failed_run(result) == "package-build"
                 and result["data"].get("outcome", {}).get("stage") != "setup"
+                and not result["data"].get("outcome", {}).get("ai_stopped")  # nothing about that build is sent
                 and result["artifact"]["path"] == self.project.artifacts["source"]["path"])
 
     def _open_fix(self, report: str | None = None) -> None:
@@ -702,10 +703,10 @@ class VitaForgeApp(Pages):
             (plan, T.FONT, T.TEXT),
             ("This copies the folder and builds the copy with your VitaSDK"
              + (f" in the WSL distribution {distribution}" if distribution else " in WSL" if os.name == "nt" else "")
-             + ". Your source folder is not changed. A finished package is saved in this project and attached.",
+             + ". A finished package is saved in this project and attached.",
              T.FONT, T.TEXT),
             ("Building runs the project's build scripts on your PC. They can do anything your Linux user can, "
-             "including reaching your Windows files. Only build source you wrote or trust.", T.FONT, T.WARNING),
+             "including changing your source folder and your Windows files. Only build source you wrote or trust.", T.FONT, T.WARNING),
         ):
             tk.Label(body, text=content, font=font, bg=T.PANEL, fg=colour, justify="left", anchor="w",
                      wraplength=520).pack(fill="x", pady=(0, 10))

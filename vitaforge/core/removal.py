@@ -5,18 +5,17 @@ Nothing here deletes for good. Where there is no Recycle Bin, the files are left
 from __future__ import annotations
 
 import os
-import stat
 from dataclasses import dataclass
 from pathlib import Path
 
 from .ai_changes import FOLDER as AI_FIXES_DIR
 from .port_draft import DRAFT_DIR
-from .projects import STATE_DIR_NAME, Project, ProjectChanged, ProjectError, ProjectStore
+from .projects import STATE_DIR_NAME, Project, ProjectChanged, ProjectError, ProjectStore, is_link
 
 # What VitaForge makes in a project folder. The project's own record is last, so that a move that stops part-way
 # leaves a project that still opens.
 MADE = ("packages", DRAFT_DIR, AI_FIXES_DIR, STATE_DIR_NAME)
-_FIXED_DRIVE, _JUNCTION = 3, 0xA0000003
+_FIXED_DRIVE = 3
 
 
 @dataclass(frozen=True)
@@ -36,17 +35,12 @@ class Removal:
         return [self.root] if self.whole_folder else [self.root / name for name in self.going]
 
 
-def _is_link(path: Path) -> bool:
-    found = path.lstat()  # Path.is_junction needs Python 3.12
-    return stat.S_ISLNK(found.st_mode) or getattr(found, "st_reparse_tag", 0) == _JUNCTION
-
-
 def plan(project: Project) -> Removal:
     """Only what VitaForge made goes. The folder itself goes if there is nothing else in it."""
     game = [Path(project.artifacts[kind]["path"]) for kind in ("source", "executable") if kind in project.artifacts]
     try:
         found = sorted(entry.name for entry in project.root.iterdir())
-        going = tuple(name for name in MADE if name in found and not _is_link(project.root / name)
+        going = tuple(name for name in MADE if name in found and not is_link(project.root / name)
                       and not any(path.is_relative_to(project.root / name) for path in game))
     except OSError as exc:
         raise ProjectError(f"Could not read the project folder: {exc}") from exc

@@ -96,13 +96,27 @@ def this_pc_names() -> set[str]:
     return names
 
 
+def _unseen(ch: str) -> bool:
+    return (unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")
+            or "\ufe00" <= ch <= "\ufe0f" or "\U000e0100" <= ch <= "\U000e01ef")
+
+
+def marked_text(value: str) -> str:
+    """For showing what is sent as it is: characters that would not be seen appear as marks such as [U+202E]."""
+    shown, before = [], "\n"
+    for ch in value.replace("\r\n", "\n").replace("\t", "    "):
+        # Ordinary, and harmless: the mark some editors put first in a file, and what makes a symbol an emoji.
+        usual = (ch == "\n" or (ch == "\ufeff" and before == "\n")
+                 or (ch == "\ufe0f" and not before.isascii() and not _unseen(before)))
+        shown.append(ch if usual or not _unseen(ch) else f"[U+{ord(ch):04X}]")
+        before = ch
+    return "".join(shown)
+
+
 def visible_text(value: object) -> str:
     """Drop characters that would not be seen on the screen, and terminal colour codes."""
     text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", str(value)).replace("\r\n", "\n").replace("\r", "\n")
-    return "".join(
-        ch for ch in text.replace("\t", "    ")
-        if ch == "\n" or not (unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")
-                              or "\ufe00" <= ch <= "\ufe0f" or "\U000e0100" <= ch <= "\U000e01ef"))
+    return "".join(ch for ch in text.replace("\t", "    ") if ch == "\n" or not _unseen(ch))
 
 
 class _Hider:
@@ -275,6 +289,8 @@ def _section(title: str, lines: list[str]) -> list[str]:
 
 
 def _build_details(result: dict, outcome: dict, log: str, hide: _Hider) -> list[str]:
+    if outcome.get("ai_stopped"):  # its errors and log can name, or quote, what is not the game's
+        return ["VitaForge stopped a build with an AI's changes. Its errors and log are left out."]
     errors, tools = _items(outcome.get("errors")), _mapping(outcome.get("tools"))
     details = [
         f"Game folder: {hide.line(result['artifact']['name'])}",
@@ -367,7 +383,8 @@ def background(result: dict | None = None, log: str = "", names: set[str] | None
     if kind == "package-build":
         drafted = bool(outcome.get("draft") or outcome.get("overlay"))
         happened = "The build failed, so there is no Vita package to test yet."
-        checks = _build_checks(_items(outcome.get("errors")), outcome.get("stage") == "setup")
+        checks = [] if outcome.get("ai_stopped") else _build_checks(
+            _items(outcome.get("errors")), outcome.get("stage") == "setup")
         working = _BUILD_WORKING.format(draft=_DRAFT_WORKING if drafted else "")
         details = _build_details(result, outcome, log, hide)
     elif kind:
